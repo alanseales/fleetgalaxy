@@ -4,5 +4,5 @@
     "^[^<]*\\[bot\\] <\\d+\\+[^@<>]+\\[bot\\]@users\\.noreply\\.github\\.com>$"
   ],
   "major": 1,
-  "checker": "1.3.5"
+  "checker": "1.3.6"
 }
