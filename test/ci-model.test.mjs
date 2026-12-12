@@ -1,0 +1,338 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import {
+  answers,
+  boxHistory,
+  cpuRuns,
+  DEFAULT_EST_MIN,
+  diskReading,
+  fleetDown,
+  fleetJobs,
+  laneCountChanges,
+  laneTracks,
+  ownerColour,
+  pct,
+  plan,
+  pushLanes,
+} from '../web/ci-model.mjs';
+
+// B live, the pure part: blocks on one axis from the watcher's events and state.
+const NOW = Date.UTC(2026, 11, 8, 3, 30);
+const iso = (t) => new Date(t).toISOString();
+const min = (n) => n * 60_000;
+const fmtTime = (t) => iso(t).slice(11, 16);
+
+describe('the test box lanes, past and planned', () => {
+  it('each take is one block; a new holder closes it; a free lane with someone in line is its own red block', () => {
+    const t1 = NOW - min(90);
+    const events = [
+      {
+        ts: t1,
+        lanes: [
+          { lane: 1, held: true, holder: 'Robin', takenAt: iso(t1) },
+          { lane: 2, held: false },
+        ],
+      },
+      {
+        ts: t1 + min(5),
+        lanes: [
+          { lane: 1, held: true, holder: 'Robin', takenAt: iso(t1) },
+          { lane: 2, held: false },
+        ],
+      },
+      {
+        ts: t1 + min(30),
+        lanes: [
+          { lane: 1, held: false, waitingSince: iso(t1 + min(30)) },
+          { lane: 2, held: true, holder: 'Nimbus-P0', takenAt: iso(t1 + min(29)) },
+        ],
+      },
+      {
+        ts: t1 + min(40),
+        lanes: [
+          { lane: 1, held: true, holder: 'Lumen-Rebuild', takenAt: iso(t1 + min(40)), estimateMin: 45 },
+          { lane: 2, held: false, released: { holder: 'Nimbus-P0', at: iso(t1 + min(39)) } },
+        ],
+      },
+    ];
+    const h = boxHistory(events, null, NOW);
+    expect(h[1].map((b) => [b.kind, b.who, b.from, b.to, b.open])).toEqual([
+      ['held', 'Robin', t1, t1 + min(30), false], // a rewrite with the same take is the same block
+      ['free-wait', undefined, t1 + min(30), t1 + min(40), false],
+      ['held', 'Lumen-Rebuild', t1 + min(40), NOW, true],
+    ]);
+    expect(h[2].map((b) => [b.kind, b.who, b.open])).toEqual([
+      ['held', 'Nimbus-P0', false],
+      ['released', 'Nimbus-P0', true],
+    ]);
+  });
+
+  it('a holder logged as "HELD by X" before the parse fix reads as X', () => {
+    const h = boxHistory(
+      [{ ts: NOW - min(5), lanes: [{ lane: 1, held: true, holder: 'HELD by Robin', takenAt: iso(NOW - min(5)) }] }],
+      null,
+      NOW,
+    );
+    expect(h[1][0].who).toBe('Robin');
+  });
+
+  it('the old one-lock shape reads as lane 1', () => {
+    const h = boxHistory([{ ts: NOW - min(10), lock: { holder: 'zeus', takenAt: iso(NOW - min(10)) } }], null, NOW);
+    expect(h[1]).toMatchObject([{ kind: 'held', who: 'zeus', open: true }]);
+    expect(h[2]).toBeUndefined(); // the one-lock shape had one lane: there is no lane 2 to draw
+  });
+
+  it('plans: each holder to its estimate, then the queue into whichever lane frees first; no estimate is a guess', () => {
+    const box = {
+      lanes: [
+        { lane: 1, held: true, holder: 'A', takenAt: iso(NOW - min(10)), estimateMin: 30 }, // free at +20
+        { lane: 2, held: true, holder: 'B', takenAt: iso(NOW - min(5)), estimateMin: 10 }, // free at +5
+      ],
+      queue: [
+        { session: 'A', estimateMin: 99 }, // a holder is never also planned as waiting
+        { session: 'C', estimateMin: 30 },
+        { session: 'D' },
+      ],
+    };
+    const p = plan(box, NOW);
+    expect(p[1]).toEqual([
+      { who: 'A', from: NOW, to: NOW + min(20), guess: false },
+      { who: 'D', from: NOW + min(20), to: NOW + min(20 + DEFAULT_EST_MIN), guess: true },
+    ]);
+    expect(p[2]).toEqual([
+      { who: 'B', from: NOW, to: NOW + min(5), guess: false },
+      { who: 'C', from: NOW + min(5), to: NOW + min(35), guess: false },
+    ]);
+  });
+});
+
+describe('runner fleets and pushes', () => {
+  it('a fleet or repo named like a built-in object key is just a name (no crash, no prototype write)', () => {
+    const s = (n) => iso(NOW - min(n));
+    for (const fleet of ['__proto__', 'constructor', 'toString']) {
+      const j = fleetJobs(
+        [{ ts: NOW - min(9), name: `${fleet}-1`, fleet, state: 'busy', job: 'unit', startedAt: s(9) }],
+        [],
+        NOW,
+      );
+      expect(Object.keys(j)).toEqual([fleet]);
+      expect(j[fleet].map((x) => x.job)).toEqual(['unit']);
+      const down = { [fleet]: { online: 0, expected: 1, queued: 1, noRunner: true } };
+      const d = fleetDown(
+        [{ ts: NOW - min(9), fleets: JSON.parse(JSON.stringify(down)) }],
+        JSON.parse(JSON.stringify(down)),
+        NOW,
+      );
+      expect(d[fleet]).toHaveLength(1);
+    }
+    expect(/** @type {any} */ ({}).unit).toBeUndefined();
+  });
+  it('jobs from runner events; overlapping jobs get their own rows; a still-busy runner is open', () => {
+    const s = (n) => iso(NOW - min(n));
+    const ev = [
+      { ts: NOW - min(60), name: 'orb-1', state: 'busy', job: 'unit', startedAt: s(60) },
+      { ts: NOW - min(55), name: 'orb-2', state: 'busy', job: 'e2e', startedAt: s(55), branch: 'dev' },
+      { ts: NOW - min(50), name: 'orb-1', state: 'idle' },
+      { ts: NOW - min(40), name: 'orb-1', state: 'busy', job: 'lint', startedAt: s(40) },
+    ];
+    const j = fleetJobs(ev, [{ name: 'orb-1', state: 'busy', job: 'lint', startedAt: s(40) }], NOW).orb;
+    expect(j.map((x) => [x.runner, x.job, x.row, x.open])).toEqual([
+      ['orb-1', 'unit', 0, false],
+      ['orb-2', 'e2e', 1, true], // never ended: still open at the end of history
+      ['orb-1', 'lint', 0, true],
+    ]);
+    expect(j[1].branch).toBe('dev');
+  });
+
+  it('a fleet is red while offline or queued with none online, from the health events', () => {
+    const d = fleetDown(
+      [
+        { ts: NOW - min(30), fleets: { ledgerly: { online: 0, expected: 2, queued: 1, noRunner: true } } },
+        { ts: NOW - min(10), fleets: { ledgerly: { online: 2, expected: 2, queued: 0, noRunner: false } } },
+        { ts: NOW - min(5), fleets: { ledgerly: { online: 1, expected: 2, queued: 0, noRunner: false } } },
+      ],
+      { ledgerly: { online: 1, expected: 2, queued: 0, noRunner: false } },
+      NOW,
+    );
+    expect(d.ledgerly).toEqual([
+      { from: NOW - min(30), to: NOW - min(10), open: false, noRunner: true },
+      { from: NOW - min(5), to: NOW, open: true, noRunner: false },
+    ]);
+  });
+
+  it('pushes: one lane per session → dock · branch, turned-back approaches kept, flying one open', () => {
+    const base = { session: 'Nimbus-P0', dock: 'orbit-core', branch: 'nimbus-p0' };
+    const lanes = pushLanes(
+      {
+        done: [
+          {
+            ...base,
+            pushPid: 1,
+            startedAt: NOW - min(30),
+            endedAt: NOW - min(20),
+            outcome: 'turned back',
+            approach: 1,
+            steps: ['vitest', 'tsc'],
+            at: 'vitest', // ran vitest again after tsc: it is where it was turned back
+          },
+        ],
+        flying: [{ ...base, pushPid: 2, startedAt: NOW - min(5), approach: 2, steps: [] }],
+      },
+      [{ ...base, pushPid: 2, startedAt: NOW - min(5), approach: 2, phase: 'step', steps: ['tsc'] }],
+      NOW,
+    );
+    expect(lanes).toHaveLength(1);
+    expect(lanes[0].pushes.map((p) => [p.approach, p.outcome, p.open, p.at])).toEqual([
+      [1, 'turned back', false, 'vitest'],
+      [2, null, true, 'tsc'],
+    ]);
+  });
+});
+
+describe('the answer cards', () => {
+  it('names the holders, the next up, the red fleets and the guard rails; a deliberate wait is calm', () => {
+    const a = answers({
+      box: {
+        lanes: [
+          { lane: 1, held: true, holder: 'A', takenAt: iso(NOW - min(50)), estimateMin: 30, stale: 'ok' },
+          { lane: 2, held: true, holder: 'B', takenAt: iso(NOW - min(20)), stale: 'ok', waitingOn: 'CI re-run' },
+        ],
+        queue: [{ session: 'C', estimateMin: 10 }],
+        devFrozen: true,
+      },
+      health: {
+        ledgerly: { fleet: 'ledger', online: 0, expected: 2, queued: 1, noRunner: true },
+        Orbit: { fleet: 'orb', online: 6, expected: 6, queued: 0, noRunner: false },
+      },
+      cpu: { busy: 22, cores: 24, pct: 92, load: [1, 2, 3] },
+      relay: { on: true, since: iso(NOW - min(60)) },
+      now: NOW,
+      fmtTime,
+    });
+    expect(a.lanes[0]).toMatchObject({ who: 'A', bad: true }); // 20 min past its estimate
+    expect(a.lanes[0].line).toBe('held 50 min · 20 min over estimate');
+    expect(a.lanes[1]).toMatchObject({ who: 'B', bad: false, calm: true, line: 'held 20 min · waiting on: CI re-run' });
+    expect(a.next).toMatchObject([{ who: 'C' }]);
+    expect(a.ci).toMatchObject({ bad: true, line: '1 repo queued, no runner', detail: 'ledgerly 0/2 · 1 queued' });
+    expect(a.guards.map((g) => [g.text, g.level])).toEqual([
+      ['Dev frozen', 'warn'],
+      ['Estimate overrun', 'bad'],
+      ['Watcher on since 02:30', 'ok'],
+    ]);
+  });
+
+  it('a free lane while someone is in line says so, in red', () => {
+    const a = answers({
+      box: {
+        lanes: [
+          { lane: 1, held: false, waitingSince: iso(NOW - min(4)) },
+          { lane: 2, held: false },
+        ],
+        next: ['C'],
+      },
+      health: {},
+      cpu: null,
+      relay: { on: false, since: iso(NOW - min(2)) },
+      now: NOW,
+      fmtTime,
+    });
+    expect(a.lanes[0]).toMatchObject({ bad: true, line: 'free 4 min while someone is in line' });
+    expect(a.guards[2]).toEqual({ text: 'Watcher off since 03:28', level: 'bad' });
+  });
+
+  it('axis and colours: clamped percent, one stable colour per name', () => {
+    expect(pct(50, 0, 100)).toBe(50);
+    expect(pct(-5, 0, 100)).toBe(0);
+    expect(pct(500, 0, 100)).toBe(100);
+    expect(ownerColour('Robin')).toBe(ownerColour('Robin'));
+    expect(ownerColour('Robin')).not.toBe(ownerColour('Nimbus-P0'));
+  });
+});
+
+describe('the processor line', () => {
+  it('breaks at a gap in the samples instead of drawing across it', () => {
+    const rows = [0, 10, 20, 200, 210].map((s) => ({ ts: NOW - min(60) + s * 1000, busy: 12 }));
+    const runs = cpuRuns(rows, NOW - min(120), NOW + min(60), 24);
+    expect(runs.map((r) => r.length)).toEqual([3, 2]);
+    expect(runs[0][0][1]).toBe(50); // 12 of 24 cores: half way up
+  });
+});
+
+describe('any number of lanes (owner, 2026-12-07: "dynamically update when/if we add more or less")', () => {
+  const box = (n, held = []) => ({
+    lanes: Array.from({ length: n }, (_, i) =>
+      held.includes(i + 1)
+        ? { lane: i + 1, held: true, holder: `L${i + 1}`, takenAt: iso(NOW - min(10)), estimateMin: 10 + 10 * (i + 1) }
+        : { lane: i + 1, held: false, waitingSince: iso(NOW - min(4)) },
+    ),
+    queue: [{ session: 'Q1', estimateMin: 5 }],
+  });
+
+  it.each([1, 2, 3, 5])('%i lanes: one track, one card line and one plan per lane; every free lane is red', (n) => {
+    const b = box(
+      n,
+      [1, 3, 5].filter((k) => k <= n),
+    );
+    const tracks = laneTracks(boxHistory([{ ts: NOW - min(5), ...b }], b, NOW), b);
+    expect(tracks).toEqual(Array.from({ length: n }, (_, i) => ({ lane: i + 1, removed: false })));
+    const a = answers({ box: b, health: {}, cpu: null, relay: null, now: NOW, fmtTime });
+    expect(a.lanes.map((l) => l.lane)).toEqual(tracks.map((t) => t.lane));
+    for (const l of a.lanes.filter((x) => !x.who))
+      expect(l).toMatchObject({ bad: true, line: 'free 4 min while someone is in line' });
+    const p = plan(b, NOW);
+    expect(Object.keys(p).map(Number)).toEqual(tracks.map((t) => t.lane));
+    // the one in line goes to whichever lane frees first: a free lane if there is one, else lane 1 (it ends soonest)
+    const into = Object.entries(p).find(([, bs]) => bs.some((x) => x.who === 'Q1'))?.[0];
+    expect(Number(into)).toBe(n === 1 ? 1 : 2);
+  });
+
+  it("the count shrinking keeps the removed lane's past bars, closes them when it went, and marks the change", () => {
+    const t3 = NOW - min(60);
+    const events = [
+      { ts: NOW - min(90), ...box(2, [1]) },
+      { ts: t3, ...box(3, [1, 3]) },
+      { ts: NOW - min(20), ...box(2, [1]), laneCountChanged: { from: 3, to: 2, at: iso(NOW - min(20)) } },
+    ];
+    const cur = box(2, [1]);
+    const hist = boxHistory(events, cur, NOW);
+    expect(hist[3]).toEqual([expect.objectContaining({ kind: 'held', who: 'L3', open: false, to: NOW - min(20) })]);
+    expect(laneTracks(hist, cur)).toEqual([
+      { lane: 1, removed: false },
+      { lane: 2, removed: false },
+      { lane: 3, removed: true },
+    ]);
+    expect(laneCountChanges(events, cur, NOW)).toEqual([
+      { at: t3, from: 2, to: 3 },
+      { at: NOW - min(20), from: 3, to: 2 },
+    ]);
+  });
+});
+
+describe("B page CSS: the timeline's free-wait bar is not styled as a dock card", () => {
+  it('every .wait selector is the timeline bar (.blk.wait); the dock card is .waitCard', () => {
+    const css = readFileSync(new URL('../web/ci.css', import.meta.url), 'utf8');
+    // 2026-12-09: the dock card's `.wait` rule (padding, border, pulse, slide-in) also matched the bars, so past
+    // free-wait bars drew as oversized red alert cards that spilled into other rows and never went away
+    const bare = [...css.matchAll(/(.{0,4})\.wait(?![\w-])/g)].filter((m) => !m[1].endsWith('.blk'));
+    expect(bare.map((m) => m[0])).toEqual([]);
+    expect(css).toMatch(/\.waitCard\s*\{/);
+  });
+});
+
+describe('diskReading', () => {
+  it('reads GB free and total in df -g units (GiB), and is amber under 50 GB and red under the 30 GB stop line', () => {
+    const r = (free) => diskReading({ freeBytes: free * 2 ** 30, totalBytes: 926 * 2 ** 30 });
+    expect(r(120)).toMatchObject({ free: '120', total: '926', level: 'ok' });
+    expect(r(50).level).toBe('ok');
+    expect(r(49.9)).toMatchObject({ free: '49', level: 'warn' });
+    expect(r(30).level).toBe('warn');
+    expect(r(29.9).level).toBe('bad');
+    expect(r(4.25)).toMatchObject({ free: '4.3', level: 'bad' });
+    expect(r(463).share).toBeCloseTo(0.5);
+  });
+  it('has no reading without numbers', () => {
+    expect(diskReading(null)).toBeNull();
+    expect(diskReading({})).toBeNull();
+    expect(diskReading({ freeBytes: 1, totalBytes: 0 })).toBeNull();
+  });
+});

@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>FleetGalaxy — Deep Field</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #04060d; --fg: #d7e3f4; --dim: #6b7a90; --alert: #ff5c6a;
+    --panel: rgba(8, 12, 24, 0.72); --line: rgba(120, 150, 200, 0.18); --panel-w: 380px; /* HUD and Runners & Box share it */
+  }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); overflow: hidden;
+    font: 13px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  canvas#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+  /* ---- HUD (top-left) ---- */
+  #hud { position: fixed; top: 16px; left: 16px; padding: 12px 14px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 10px; backdrop-filter: blur(10px); width: var(--panel-w); max-width: var(--panel-w); box-sizing: border-box; }
+  #hud h1 { margin: 0 0 8px; font-size: 14px; letter-spacing: .22em; text-transform: uppercase; color: #9fb4d6; font-weight: 600; }
+  #hud .row { display: flex; justify-content: space-between; gap: 18px; padding: 2px 0; }
+  #hud .row span:last-child { color: #fff; font-variant-numeric: tabular-nums; }
+  #hud .quota { margin-top: 8px; }
+  #hud .bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,.08); overflow: hidden; margin-top: 4px; }
+  #hud .bar i { display: block; height: 100%; width: 80%; border-radius: 3px;
+    background: linear-gradient(90deg, #38bdf8, #a78bfa 70%, #ff5c6a); box-shadow: 0 0 10px rgba(167,139,250,.6); }
+  #legend { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); display: grid; grid-template-columns: 1fr 1fr; gap: 3px 10px; color: var(--dim); }
+  #surfaces { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+  #surfaces h2 { cursor: pointer; user-select: none; } #surfaces h2 em { font-style: normal; color: #c8d6ea; letter-spacing: 0; text-transform: none; margin-left: 8px; }
+  #surfaces.collapsed #sRows { display: none; }
+  #surfaces h2 { margin: 0 0 4px; font-size: 12px; letter-spacing: .18em; text-transform: uppercase; color: var(--dim); font-weight: 600; }
+  #surfaces .b { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; white-space: nowrap; overflow: hidden; gap: 4px 8px; padding: 3px 0; color: #c8d6ea; font-size: 13px; align-items: baseline; }
+  #surfaces .b i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #c8f4ff; box-shadow: 0 0 8px #c8f4ff; }
+  #surfaces .b .who { color: #fff; white-space: nowrap; } #surfaces .b .host { color: var(--dim); grid-column: 2 / 4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #surfaces .b > span:first-of-type { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #surfaces .b .shared { color: #c8f4ff; border: 1px solid rgba(200,244,255,.4); border-radius: 3px; padding: 0 4px; font-size: 11px; letter-spacing: .1em; }
+  #surfaces .b.conflict .who { color: #ffb74d; } #surfaces .none { color: var(--dim); font-size: 13px; }
+  /* surface chips (browser window, device, build, app) tethered to the node */
+  #chips { position: fixed; inset: 0; pointer-events: none; }
+  .chip { position: absolute; pointer-events: auto; display: flex; align-items: center; gap: 6px; padding: 3px 8px 3px 6px; border-radius: 6px; font-size: 12px; white-space: nowrap;
+    background: rgba(8,16,28,.85); border: 1px solid rgba(200,244,255,.55); color: #e6f9ff; box-shadow: 0 0 14px rgba(200,244,255,.25); transition: opacity .4s; cursor: default; }
+  .chip::before { content: ""; width: 22px; height: 3px; border-radius: 2px; background: linear-gradient(90deg, #ff6b6b 33%, #ffd166 33% 66%, #6bffb0 66%); opacity: .7; position: absolute; left: 6px; top: -1px; }
+  .chip .fav { width: 7px; height: 7px; border-radius: 50%; box-shadow: 0 0 6px currentColor; }
+  .chip .tx { max-width: 210px; overflow: hidden; text-overflow: ellipsis; }
+  .chip .ki { font-size: 12px; line-height: 1; } .chip:not(.k-chrome-extension):not(.k-playwright):not(.k-devtools)::before { display: none; }
+  .chip.k-ios-simulator, .chip.k-android-emulator { border-radius: 10px; } .chip.k-xcode-build { border-style: dashed; }
+  .chip.conflict { border-color: #ffb74d; box-shadow: 0 0 14px rgba(255,183,77,.45); }
+  .alert.warn { background: linear-gradient(135deg, rgba(255,183,77,.22), rgba(255,183,77,.06)); border-color: rgba(255,183,77,.8); box-shadow: 0 0 24px rgba(255,183,77,.3); animation: dockIn .35s ease-out; }
+  .alert.warn b { color: #ffe0b0; } .alert.warn button { background: rgba(255,183,77,.25); border-color: #ffb74d; color: #fff; font-weight: 500; }
+  #legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; box-shadow: 0 0 6px currentColor; }
+
+  /* ---- Controls (bottom-left) ---- */
+  #controls { position: fixed; left: 16px; bottom: 16px; display: flex; align-items: center; gap: 10px;
+    padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; backdrop-filter: blur(10px); }
+  button { background: rgba(255,255,255,.06); border: 1px solid var(--line); color: var(--fg); border-radius: 6px;
+    padding: 5px 10px; font: inherit; cursor: pointer; }
+  button:hover { background: rgba(255,255,255,.12); }
+  button.on { border-color: #38bdf8; color: #9fe1ff; }
+  #scrub { width: 180px; accent-color: #38bdf8; }
+  #replayLabel { color: var(--dim); min-width: 92px; }
+
+  /* ---- Alert dock (top-right): the loudest thing on screen ---- */
+  #dock { position: fixed; top: 16px; right: 16px; width: var(--panel-w); display: flex; flex-direction: column; gap: 8px; }
+  .alert { background: linear-gradient(135deg, rgba(255,92,106,.22), rgba(255,92,106,.08)); border: 1px solid rgba(255,92,106,.7);
+    border-radius: 10px; padding: 10px 12px; backdrop-filter: blur(10px); box-shadow: 0 0 24px rgba(255,92,106,.35);
+    animation: dockIn .35s ease-out, dockPulse 1.6s ease-in-out infinite; }
+  .alert.leaving { animation: dockOut .35s ease-in forwards; }
+  .alert b { color: #ffd2d6; } .alert .q { margin: 6px 0 8px; color: #fff; }
+  .alert .meta { color: #f6a9b1; font-size: 13px; }
+  .alert button { background: #ff5c6a; border-color: #ff8a94; color: #1a0407; font-weight: 700; }
+  .alert button:hover { background: #ff7a86; }
+  @keyframes dockIn { from { transform: translateX(40px); opacity: 0 } }
+  @keyframes dockOut { to { transform: translateX(40px); opacity: 0 } }
+  @keyframes dockPulse { 50% { box-shadow: 0 0 40px rgba(255,92,106,.65); border-color: #ffb3ba } }
+  .note { padding: 5px 10px; font-size: 12px; color: #c8d6ea; background: rgba(8,12,24,.7); border: 1px solid var(--line); border-radius: 8px; animation: dockIn .3s ease-out; transition: opacity .5s; }
+  .note b { color: #fff; font-weight: 600; } .note.k b { color: #ff8a94; } .note.b b { color: #fde68a; } .note.s b { color: #9fe1ff; } .note.l b { color: #ffb74d; }
+  #dockTitle { font-size: 13px; letter-spacing: .2em; text-transform: uppercase; color: var(--alert); text-align: right; display: none; }
+
+  /* ---- Tooltip ---- */
+  #tip { position: fixed; pointer-events: none; display: none; padding: 8px 10px; background: rgba(6,10,20,.92);
+    border: 1px solid var(--line); border-radius: 8px; max-width: 300px; z-index: 5; box-shadow: 0 6px 24px rgba(0,0,0,.6); }
+  #tip b { color: #fff; } #tip .m { color: var(--dim); font-size: 13px; } #tip .s { color: #c8d6ea; margin-top: 4px; }
+
+  /* ---- Runners & Box dock (left edge, collapsible) ---- */
+  #fleet { position: fixed; left: 16px; top: 252px; width: var(--panel-w); max-width: var(--panel-w); box-sizing: border-box; max-height: calc(100vh - 252px - 92px); display: flex; flex-direction: column;
+    background: var(--panel, rgba(3,10,14,.78)); border: 1px solid var(--line); border-radius: 10px; backdrop-filter: blur(10px); font-size: 13px; }
+  #fleet .fh { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; cursor: pointer; user-select: none;
+    font-size: 13px; letter-spacing: .2em; text-transform: uppercase; color: var(--acc, #9fb4d6); font-weight: 600; }
+  #fleet .fh i { font-style: normal; transition: transform .2s; } #fleet.collapsed .fh i { transform: rotate(-90deg); }
+  #fleet .fb { overflow: auto; padding: 0 12px 10px; } #fleet.collapsed .fb { display: none; }
+  #fleet h2 { margin: 6px 0 3px; font-size: 12px; letter-spacing: .18em; text-transform: uppercase; color: var(--dim); font-weight: 600; }
+  .runner { position: relative; display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; white-space: nowrap; gap: 6px; align-items: center; padding: 3px 8px; margin: 2px 0;
+    border-radius: 4px; background: rgba(255,255,255,.04); border-left: 3px solid rgba(255,255,255,.15); color: var(--dim); overflow: hidden; }
+  .runner.busy { color: #fff; border-left-color: var(--rc); background: linear-gradient(90deg, color-mix(in srgb, var(--rc) 28%, transparent), rgba(255,255,255,.03));
+    box-shadow: 0 0 14px color-mix(in srgb, var(--rc) 45%, transparent), inset 0 0 12px color-mix(in srgb, var(--rc) 15%, transparent); }
+  .runner.busy::after { content: ""; position: absolute; left: 0; bottom: 0; height: 2px; width: var(--p, 0%); background: var(--rc); box-shadow: 0 0 8px var(--rc); transition: width 1s linear; }
+  .runner .n { font-weight: 600; } .runner .j { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .runner .e { font-variant-numeric: tabular-nums; color: #fff; }
+  .ci { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; color: #c8d6ea; white-space: nowrap; } .ci > span { overflow: hidden; text-overflow: ellipsis; } .ci .q { color: var(--dim); } .ci .r { color: #fff; }
+  .box { margin-top: 2px; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--line); background: rgba(255,255,255,.03); }
+  .box.held { border-color: rgba(255,183,77,.6); box-shadow: 0 0 18px rgba(255,183,77,.25), inset 0 0 18px rgba(255,183,77,.06); }
+  .box .lock { font-size: 15px; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .box.held .lock b { color: #ffb74d; } .box:not(.held) .lock b { color: #34d399; }
+  .box .lock small { color: var(--dim); font-size: 13px; margin-left: 6px; font-variant-numeric: tabular-nums; }
+  .box .vt { display: grid; grid-template-columns: 48px 44px minmax(0, 1fr); white-space: nowrap; overflow: hidden; gap: 6px; padding: 2px 0; color: #c8d6ea; font-variant-numeric: tabular-nums; }
+  .box .vt span:first-child, .box .vt span:nth-child(2) { color: var(--dim); } .box .vt span:last-child { overflow: hidden; text-overflow: ellipsis; }
+  .box .ct { display: inline-block; margin: 4px 4px 0 0; padding: 1px 6px; border-radius: 3px; border: 1px solid rgba(94,234,212,.4); color: #5eead4; }
+  .box .none { color: var(--dim); }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<div id="hud">
+  <h1>FleetGalaxy · deep field</h1>
+  <div class="row"><span>sessions</span><span id="hSessions">0</span></div>
+  <div class="row"><span>msgs / min</span><span id="hRate">0</span></div>
+  <div class="row"><span>tokens today</span><span id="hTokens">0</span></div>
+  <div class="quota"><div class="row"><span>weekly quota</span><span>80%</span></div><div class="bar"><i></i></div></div>
+  <div id="legend"></div>
+  <div id="surfaces"><h2 onclick="surfacesOpen = !surfacesIsOpen(); renderSurfaces()">surfaces<em id="sSum"></em></h2><div id="sRows" class="none">none in use</div></div>
+</div>
+<div id="chips"></div>
+
+<div id="dock"><div id="dockTitle">needs your input</div></div>
+
+<div id="controls">
+  <button id="replayBtn" title="Replay the last 60 seconds of rays at 8× speed">⟲ replay last 60 s</button>
+  <input id="scrub" type="range" min="0" max="60" step="0.1" value="60" title="Scrub the last 60 s">
+  <span id="replayLabel">live</span>
+  <button id="chimeBtn" title="Soft chime when a session needs input">chime: off</button>
+</div>
+
+<div id="fleet">
+  <div class="fh" onclick="this.parentNode.classList.toggle('collapsed')"><span>Runners &amp; Box</span><i>▾</i></div>
+  <div class="fb">
+    <h2>self-hosted runners</h2><div id="fRunners"></div>
+    <h2>ci runs</h2><div id="fCi"></div>
+    <h2>test box</h2><div id="fBox" class="box"></div>
+  </div>
+</div>
+<div id="tip"></div>
+
+<script>
+/* =====================================================================
+   FleetGalaxy — "Deep Field" direction.
+   2D canvas, no dependencies. Repos are nebula clusters, sessions are
+   stars with coronas, Zeus is the bright core. Messages are light arcs
+   with a travelling pulse, bloom (blurred offscreen layer) and a decaying
+   trail. Everything is driven by a simulated event feed that follows the
+   docs/event-log.md contract, so the real watcher can be dropped in.
+   ===================================================================== */
+
+// ---------- Palette & cast -------------------------------------------
+const REPOS = {
+  Orbit: { color: '#38bdf8', rgb: [56, 189, 248] },
+  Quill:        { color: '#a78bfa', rgb: [167, 139, 250] },
+  lumen:     { color: '#fbbf24', rgb: [251, 191, 36] },
+  SMT:       { color: '#34d399', rgb: [52, 211, 153] },
+  Teapot:   { color: '#f472b6', rgb: [244, 114, 182] },
+};
+const CAST = [
+  ['Zeus', 'Orbit', 'orchestrator'],
+  ['build-3079', 'Orbit', 'builder'], ['build-2996', 'Orbit', 'builder'],
+  ['Paul', 'Orbit', 'builder'], ['Mike', 'Orbit', 'builder'],
+  ['Pathfinder', 'Quill', 'builder'], ['Kai', 'Quill', 'peer'], ['quill-eval', 'Quill', 'peer'],
+  ['BB/ALC', 'lumen', 'builder'], ['lumen-ci', 'lumen', 'peer'],
+  ['smt-core', 'SMT', 'builder'], ['smt-docs', 'SMT', 'peer'],
+  ['Teapot', 'Teapot', 'builder'], ['teapot-qa', 'Teapot', 'peer'],
+];
+const SUMMARIES = [
+  'GO: push dev, box slot is yours', 'gate154 green, 3,412 tests', 'need the shared browser for 10 min',
+  'CAL-3079 ready for audit', 'migration diff clean, no held-open drops', 'Sentry sweep: nothing new',
+  'typecheck OOM in worktree, regenerating client', 'draft reply to Gleap #252 attached', 'box free',
+  'holding dev freeze until morning', 'PR #131 checks green, merging', 'eval run 42/60 passing',
+  'Quill transcript review: 2 shortfalls', 'suite running, do not mutate', 'staging verified, promote?',
+  'token budget at 71%, throttling', 'worktree cleaned up', 'lint fixed, re-running gate',
+];
+const QUESTIONS = [
+  'Allow Bash: git push origin dev?', 'Overwrite .env.tmpl with the vault copy?', 'Which Stripe mode for the smoke run?',
+  'Permission: rm -rf .next in worktree?', 'May I restart Docker Desktop?', 'Approve the reply to the customer email?',
+];
+
+// ---------- Simulated feed (follows docs/event-log.md) --------------
+const sessions = new Map();   // name -> node
+const log = [];               // every event, append-only, for replay
+const listeners = [];
+function emit(ev) { ev.ts = Date.now(); log.push(ev); listeners.forEach(f => f(ev)); }
+
+function rand(a, b) { return a + Math.random() * (b - a); }
+function pick(a) { return a[(Math.random() * a.length) | 0]; }
+
+function scheduleMessage() {
+  setTimeout(() => {
+    const names = [...sessions.values()].filter(s => s.alive).map(s => s.name);
+    let from, to;
+    if (Math.random() < 0.7) { // most traffic touches Zeus
+      const other = pick(names.filter(n => n !== 'Zeus'));
+      [from, to] = Math.random() < 0.5 ? ['Zeus', other] : [other, 'Zeus'];
+    } else { from = pick(names); to = pick(names.filter(n => n !== from)); }
+    if (from && to) emit({ type: 'message', from, to, repo: sessions.get(from).repo,
+      summary: pick(SUMMARIES), socket: sessions.get(from).socket, tokens: Math.round(rand(200, 6000)) });
+    scheduleMessage();
+  }, rand(500, 3000));
+}
+function scheduleNeedsInput() {
+  setTimeout(() => {
+    const cands = [...sessions.values()].filter(s => s.alive && !s.needsInput && s.name !== 'Zeus');
+    const s = pick(cands);
+    if (s) {
+      emit({ type: 'needs_input', from: s.name, repo: s.repo, summary: pick(QUESTIONS), socket: s.socket });
+      setTimeout(() => { if (s.needsInput) emit({ type: 'input_cleared', from: s.name, repo: s.repo, summary: 'answered', socket: s.socket }); }, rand(5000, 9000));
+    }
+    scheduleNeedsInput();
+  }, rand(9000, 16000));
+}
+function scheduleLifecycle() { // one session dies and later returns, so fade-out is visible
+  setTimeout(() => {
+    const s = pick([...sessions.values()].filter(x => x.alive && x.role === 'peer'));
+    if (!s) return scheduleLifecycle();
+    emit({ type: 'session_gone', from: s.name, repo: s.repo, reason: 'idle-timeout', summary: 'idle timeout', socket: s.socket });
+    setTimeout(() => emit({ type: 'session_seen', from: s.name, repo: s.repo, kind: 'interactive', summary: 'session started', socket: s.socket, tokens: s.tokens }), rand(12000, 20000));
+    scheduleLifecycle();
+  }, rand(18000, 30000));
+}
+
+// ---------- Scene state ----------------------------------------------
+const canvas = document.getElementById('scene'), ctx = canvas.getContext('2d');
+const glow = document.createElement('canvas'), gctx = glow.getContext('2d'); // bloom layer, quarter-res
+let W = 0, H = 0, DPR = 1, GS = 0.25;
+const rays = [];       // in-flight pulses + fading scars
+const sparks = [];     // particles shed by pulses (capped)
+const MAX_SPARKS = 400;
+let tokensToday = 2_418_000, msgTimes = [];
+let hoverTarget = null;
+let replay = null;     // { t0, start, end, speed }
+let chime = false, audio = null;
+
+function makeNode(name, repo, role) {
+  const a = Math.random() * Math.PI * 2, r = name === 'Zeus' ? 0 : rand(140, 260);
+  return { name, repo, role, socket: `/tmp/claude-501/${name.toLowerCase().replace(/[^a-z0-9]/g, '-')}.sock`,
+    x: W / 2 + Math.cos(a) * r, y: H / 2 + Math.sin(a) * r, vx: 0, vy: 0,
+    tokens: Math.round(rand(40_000, 900_000)), lastActive: Date.now(), alive: true, vis: 1,
+    needsInput: false, question: '', lastSummary: '', twinkle: Math.random() * 7, alertT: 0, surface: null, lens: 0, chip: null,
+    kind: 'interactive', parent: null, scale: 1, birth: null, death: null, labelA: 1, bulge: 0, flicker: 1 };
+}
+
+// Repo cluster anchors: four soft nebulae around the core.
+const anchors = {};
+function layoutAnchors() {
+  // four nebulae on the diagonals of an ellipse, clear of the HUD and the alert dock
+  const keys = Object.keys(REPOS), rx = W * 0.19, ry = H * 0.17;
+  keys.slice(0, 4).forEach((k, i) => { const a = -Math.PI * 3 / 4 + i * (Math.PI / 2);
+    anchors[k] = { x: W / 2 + Math.cos(a) * rx, y: H / 2 + Math.sin(a) * ry }; });
+  // any further repo sits top-centre between the first two, leaving the four diagonals untouched
+  const extra = keys.slice(4); extra.forEach((k, i) => { anchors[k] = { x: W / 2 + (i - (extra.length - 1) / 2) * 220, y: H / 2 - ry * 1.35 }; });
+}
+
+function applyEvent(ev) {
+  if (ev.type === 'runner' || ev.type === 'box') return; // fleet events belong to the Runners & Box panel
+  if (ev.type === 'surface' || ev.type === 'browser') return applySurface(ev); // `browser` is the event's previous name
+  let s = sessions.get(ev.from); const isNew = !s;
+  if (!s) { const c = CAST.find(c => c[0] === ev.from) || [ev.from, ev.repo, ev.kind === 'subagent' ? 'builder' : 'peer']; s = makeNode(...c); sessions.set(ev.from, s); }
+  switch (ev.type) {
+    case 'session_seen': { const wasDead = !s.alive; s.alive = true; s.lastActive = ev.ts; if (ev.tokens) s.tokens = ev.tokens;
+      if (ev.kind) s.kind = ev.kind; if (ev.parent) s.parent = ev.parent; if (isNew || wasDead) startBirth(s); break; }
+    case 'session_gone': s.alive = false; s.needsInput = false; dockRemove(s.name); startDeath(s, ev.reason || 'exited'); break;
+    case 'needs_input': s.needsInput = true; s.question = ev.summary; s.alertT = 0; s.lastActive = ev.ts; dockAdd(s); if (chime) ping(); break;
+    case 'input_cleared': s.needsInput = false; dockRemove(s.name); break;
+    case 'message': {
+      const t = sessions.get(ev.to); if (!t) break;
+      s.lastActive = ev.ts; t.lastActive = ev.ts; s.lastSummary = ev.summary; s.tokens += ev.tokens; tokensToday += ev.tokens;
+      msgTimes.push(ev.ts); fireRay(s, t, ev); break;
+    }
+  }
+}
+listeners.push(ev => { if (!replay) applyEvent(ev); });
+
+// ---------- Rays -----------------------------------------------------
+function fireRay(a, b, ev) {
+  const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
+  // control point bends the arc perpendicular to the chord; side depends on direction for a nice swirl
+  const side = (a.name < b.name ? 1 : -1), bend = Math.min(120, len * 0.28) * side;
+  rays.push({ a, b, cx: (a.x + b.x) / 2 - dy / len * bend, cy: (a.y + b.y) / 2 + dx / len * bend,
+    rgb: REPOS[ev.repo].rgb, width: 2 + Math.min(6, ev.tokens / 900), t: 0,
+    dur: 0.3 + len / 1500, scar: 0, summary: ev.summary, tokens: ev.tokens, from: a.name, to: b.name, done: false });
+}
+function bez(r, t) { const u = 1 - t; return [u * u * r.a.x + 2 * u * t * r.cx + t * t * r.b.x, u * u * r.a.y + 2 * u * t * r.cy + t * t * r.b.y]; }
+
+function stepRays(dt) {
+  for (let i = rays.length - 1; i >= 0; i--) {
+    const r = rays[i];
+    if (!r.done) {
+      r.t += dt / r.dur;
+      if (sparks.length < MAX_SPARKS && Math.random() < 0.6) { // shed a spark behind the head
+        const [x, y] = bez(r, Math.min(1, r.t));
+        sparks.push({ x, y, vx: rand(-25, 25), vy: rand(-25, 25), life: rand(0.3, 0.8), rgb: r.rgb });
+      }
+      if (r.t >= 1) { r.done = true; r.scar = 1; r.b.twinkle += 2; }
+    } else { r.scar -= dt / 3; if (r.scar <= 0) rays.splice(i, 1); }
+  }
+  for (let i = sparks.length - 1; i >= 0; i--) { const p = sparks[i]; p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; if (p.life <= 0) sparks.splice(i, 1); }
+}
+
+// Draws every ray onto a context (used for both the sharp pass and the bloom pass).
+function drawRays(c, scale) {
+  c.save(); c.scale(scale, scale); c.globalCompositeOperation = 'lighter'; c.lineCap = 'round';
+  for (const r of rays) {
+    const [cr, cg, cb] = r.rgb;
+    if (!r.done) {
+      const head = Math.min(1, r.t), tail = Math.max(0, head - 0.35);
+      // trail: segments from tail to head with rising alpha, falling width
+      const N = 14;
+      for (let i = 0; i < N; i++) {
+        const t0 = tail + (head - tail) * i / N, t1 = tail + (head - tail) * (i + 1) / N, k = i / N;
+        const [x0, y0] = bez(r, t0), [x1, y1] = bez(r, t1);
+        c.strokeStyle = `rgba(${cr},${cg},${cb},${0.08 + 0.92 * k * k})`; c.lineWidth = r.width * (0.4 + 1.2 * k);
+        c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
+      }
+      // the head itself: white-hot core with a chromatic fringe
+      const [hx, hy] = bez(r, head), hr = r.width * 1.6 + 2;
+      c.fillStyle = `rgba(255,120,120,0.35)`; c.beginPath(); c.arc(hx - 1.5, hy, hr, 0, 7); c.fill();
+      c.fillStyle = `rgba(120,140,255,0.35)`; c.beginPath(); c.arc(hx + 1.5, hy, hr, 0, 7); c.fill();
+      c.fillStyle = `rgba(255,255,255,0.95)`; c.beginPath(); c.arc(hx, hy, hr * 0.7, 0, 7); c.fill();
+    } else { // scar: the full arc, fading
+      c.strokeStyle = `rgba(${cr},${cg},${cb},${0.55 * r.scar * r.scar})`; c.lineWidth = r.width * 0.7 * r.scar + 0.3;
+      c.beginPath(); c.moveTo(r.a.x, r.a.y); c.quadraticCurveTo(r.cx, r.cy, r.b.x, r.b.y); c.stroke();
+    }
+  }
+  for (const p of sparks) { const [cr, cg, cb] = p.rgb, sz = p.size || 1.5; c.fillStyle = `rgba(${cr},${cg},${cb},${Math.min(1, p.life)})`; c.fillRect(p.x, p.y, sz, sz); }
+  c.restore();
+}
+
+// ---------- Force layout ---------------------------------------------
+function stepLayout(dt) {
+  const nodes = [...sessions.values()];
+  for (const n of nodes) {
+    if (n.name === 'Zeus') { n.x += (W / 2 - n.x) * 0.1; n.y += (H / 2 - n.y) * 0.1; continue; }
+    const par = n.kind === 'subagent' && n.parent && sessions.get(n.parent), an = par || anchors[n.repo], k = par ? 0.6 : 0.2; // subagents spring to their parent, the rest weakly to the nebula
+    let fx = (an.x - n.x) * k, fy = (an.y - n.y) * k;
+    for (const m of nodes) { if (m === n) continue; const dx = n.x - m.x, dy = n.y - m.y, d2 = dx * dx + dy * dy + 40;
+      const f = (m.name === 'Zeus' ? 14000 : 26000) / d2; fx += dx / Math.sqrt(d2) * f; fy += dy / Math.sqrt(d2) * f; }
+    n.vx = (n.vx + fx * dt) * 0.88; n.vy = (n.vy + fy * dt) * 0.88; n.x += n.vx * dt * 2; n.y += n.vy * dt * 2;
+  }
+  // hard separation: same-cluster stars keep ≥110 px centre to centre, any pair ≥70 px (Zeus stays pinned)
+  for (let it = 0; it < 2; it++) for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
+    const a = nodes[i], b = nodes[j], min = a.kind === 'subagent' || b.kind === 'subagent' ? 78 : a.repo === b.repo ? 110 : 70, dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 0.01;
+    if (d >= min) continue; const push = (min - d) / 2, ux = dx / d, uy = dy / d;
+    if (a.name === 'Zeus') { b.x += ux * push * 2; b.y += uy * push * 2; } else if (b.name === 'Zeus') { a.x -= ux * push * 2; a.y -= uy * push * 2; }
+    else { a.x -= ux * push; a.y -= uy * push; b.x += ux * push; b.y += uy * push; }
+  }
+  for (const n of nodes) { n.x = Math.max(60, Math.min(W - 60, n.x)); n.y = Math.max(60, Math.min(H - 60, n.y)); } // never off-screen
+  // stars stay out from under the panels (pushed sideways, the way the panels are arranged)
+  for (const r of panelRects()) for (const n of nodes) { if (n.name === 'Zeus') continue;
+    if (n.x > r.x - 50 && n.x < r.x + r.w + 50 && n.y > r.y - 30 && n.y < r.y + r.h + 30) { const toRight = r.x + r.w / 2 < W / 2; n.x += (toRight ? (r.x + r.w + 50 - n.x) : (r.x - 50 - n.x)) * 0.3; } }
+}
+
+let panelCache = { at: 0, rects: [] };
+function panelRects() { // read at most 4× a second; the panels only move when the HUD grows
+  if (performance.now() - panelCache.at > 250) { panelCache = { at: performance.now(), rects: ['hud', 'fleet', 'dock', 'controls'].map(id => document.getElementById(id)).filter(Boolean)
+    .map(el => el.getBoundingClientRect()).filter(r => r.width).map(r => ({ x: r.left, y: r.top, w: r.width, h: r.height })) }; }
+  return panelCache.rects;
+}
+// ---------- Background: pre-rendered starfield -----------------------
+let stars = null;
+function buildStars() {
+  stars = document.createElement('canvas'); stars.width = W * DPR; stars.height = H * DPR;
+  const s = stars.getContext('2d'); s.scale(DPR, DPR);
+  const g = s.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * 0.7);
+  g.addColorStop(0, '#0a1020'); g.addColorStop(1, '#03050b'); s.fillStyle = g; s.fillRect(0, 0, W, H);
+  for (let i = 0; i < 900; i++) { const x = Math.random() * W, y = Math.random() * H, r = Math.random() * 1.1, a = Math.random() * 0.7 + 0.1;
+    s.fillStyle = `rgba(${200 + Math.random() * 55 | 0},${210 + Math.random() * 45 | 0},255,${a})`; s.beginPath(); s.arc(x, y, r, 0, 7); s.fill(); }
+}
+function drawNebulae(time) {
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  for (const [k, an] of Object.entries(anchors)) {
+    const [r, g, b] = REPOS[k].rgb, breathe = 1 + 0.08 * Math.sin(time * 0.4 + k.length), R = 250 * breathe;
+    for (let i = 0; i < 3; i++) { // three offset blobs make an irregular cloud
+      const ox = Math.cos(time * 0.1 + i * 2.1) * 35, oy = Math.sin(time * 0.13 + i * 1.7) * 35;
+      const gr = ctx.createRadialGradient(an.x + ox, an.y + oy, 0, an.x + ox, an.y + oy, R);
+      gr.addColorStop(0, `rgba(${r},${g},${b},0.085)`); gr.addColorStop(0.6, `rgba(${r},${g},${b},0.03)`); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = gr; ctx.fillRect(an.x + ox - R, an.y + oy - R, R * 2, R * 2);
+    }
+    // caption: 26 px above the cluster's topmost star (or the nebula top when the cluster is empty); the placer treats it as an obstacle
+    let top = Infinity, cx = 0, cn = 0; for (const n of sessions.values()) if (n.repo === k && n.name !== 'Zeus' && n.vis > 0.05) { top = Math.min(top, n.y); cx += n.x; cn++; }
+    const capX = cn ? cx / cn : an.x; let capY = (cn ? top - 26 : an.y - 185);
+    ctx.fillStyle = `rgba(${r},${g},${b},0.55)`; ctx.font = '700 17px ui-monospace, Menlo, monospace'; ctx.textAlign = 'center'; if ('letterSpacing' in ctx) ctx.letterSpacing = '0.22em';
+    const cw = ctx.measureText(k.toUpperCase()).width, box = () => ({ x: capX - cw / 2 - 4, y: capY - 20, w: cw + 8, h: 24 });
+    const clash = b => Object.entries(captions).some(([o, c]) => o !== k && b.x < c.x + c.w && b.x + b.w > c.x && b.y < c.y + c.h && b.y + b.h > c.y);
+    for (let i = 0; i < 4 && clash(box()); i++) capY -= 26; // two adjacent clusters never share a caption line
+    captions[k] = box();
+    ctx.fillText(k.toUpperCase(), capX, capY); if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+  }
+  ctx.restore();
+}
+
+// ---------- Nodes ----------------------------------------------------
+function drawNodes(time, now) {
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  for (const n of sessions.values()) {
+    // visibility: dead sessions fade out, quiet ones dim
+    const idle = (now - n.lastActive) / 1000, quiet = n.death ? 1 : n.alive ? (idle < 15 ? 1 : Math.max(0.3, 1 - (idle - 15) / 25)) : 0;
+    n.vis += (quiet - n.vis) * 0.04; if (n.vis < 0.02) continue;
+    if (!stepLife(n, 1 / 60)) continue; // birth / death animation; false once the star is gone
+    const [r, g, b] = REPOS[n.repo].rgb, zeus = n.name === 'Zeus';
+    const base = (zeus ? 16 : n.role === 'builder' ? 9 : 8) * n.scale * (1 + n.bulge * 0.5), tw = 1 + 0.12 * Math.sin(time * 3 + n.twinkle);
+    const core = base * tw, halo = Math.max(1, core * (zeus ? 7 : 5) * (n === hoverTarget ? 1.4 : 1)); n.vis *= n.flicker; drawLife(n, core);
+    if (n.death && (n.death.reason === 'exited' || n.death.reason === 'idle-timeout')) { // cooling star: white → ember red
+      const k = Math.min(1, n.death.t / 3); ctx.fillStyle = `rgba(255,${Math.round(255 - 140 * k)},${Math.round(255 - 200 * k)},${0.95 * n.vis * (1 - n.death.t / 6)})`;
+      ctx.beginPath(); ctx.arc(n.x, n.y, core, 0, 7); ctx.fill(); n.vis /= n.flicker; continue; }
+    const gr = ctx.createRadialGradient(n.x, n.y, 0, n.x, n.y, halo);
+    gr.addColorStop(0, `rgba(${r},${g},${b},${0.55 * n.vis})`); gr.addColorStop(0.25, `rgba(${r},${g},${b},${0.18 * n.vis})`); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(n.x, n.y, halo, 0, 7); ctx.fill();
+    if (zeus) { // corona spikes
+      ctx.strokeStyle = `rgba(255,255,255,${0.22 * n.vis})`; ctx.lineWidth = 1;
+      for (let i = 0; i < 6; i++) { const a = time * 0.15 + i * Math.PI / 3, L = 60 + 10 * Math.sin(time * 2 + i);
+        ctx.beginPath(); ctx.moveTo(n.x + Math.cos(a) * 14, n.y + Math.sin(a) * 14); ctx.lineTo(n.x + Math.cos(a) * L, n.y + Math.sin(a) * L); ctx.stroke(); }
+    }
+    ctx.fillStyle = `rgba(255,255,255,${0.95 * n.vis})`; ctx.beginPath(); ctx.arc(n.x, n.y, core, 0, 7); ctx.fill(); n.vis /= n.flicker;
+    // needs-input: expanding rings + rotating beacon sweep in alert red
+    if (n.needsInput) {
+      n.alertT += 1 / 60;
+      for (let i = 0; i < 3; i++) { const p = ((n.alertT * 0.7 + i / 3) % 1), R = 14 + p * 70;
+        ctx.strokeStyle = `rgba(255,92,106,${(1 - p) * 0.9})`; ctx.lineWidth = 2.5 * (1 - p) + 0.5; ctx.beginPath(); ctx.arc(n.x, n.y, R, 0, 7); ctx.stroke(); }
+      const a = n.alertT * 3; const sg = ctx.createConicGradient ? ctx.createConicGradient(a, n.x, n.y) : null;
+      if (sg) { sg.addColorStop(0, 'rgba(255,92,106,0.0)'); sg.addColorStop(0.15, 'rgba(255,120,130,0.55)'); sg.addColorStop(0.16, 'rgba(0,0,0,0)'); sg.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(n.x, n.y, 90, 0, 7); ctx.fill(); }
+      ctx.fillStyle = `rgba(255,92,106,${0.5 + 0.5 * Math.sin(n.alertT * 8)})`; ctx.beginPath(); ctx.arc(n.x, n.y, core + 3, 0, 7); ctx.fill();
+    }
+    // controlled surface: a cyan-white "lens" ring (reserved colour) with a per-kind glyph orbiting it, fading out over 2 s on release
+    n.lens += ((n.surface ? 1 : 0) - n.lens) * (n.surface ? 0.12 : 1 / 120);
+    if (n.lens > 0.02) { const L = n.lens * n.vis, R = core + 11, conflict = n.surface && surfaceConflicts.has(n.surface.name);
+      ctx.strokeStyle = conflict ? `rgba(255,183,77,${0.95 * L})` : `rgba(200,244,255,${0.95 * L})`; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(n.x, n.y, R, 0, 7); ctx.stroke();
+      ctx.strokeStyle = `rgba(200,244,255,${0.3 * L})`; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(n.x, n.y, R + 3, 0, 7); ctx.stroke();
+      const ga = time * 1.6 + n.twinkle, gx = n.x + Math.cos(ga) * (R + 3), gy = n.y + Math.sin(ga) * (R + 3);
+      drawGlyph((n.surface || n.lastSurface || {}).kind, gx, gy, ga, L, time);
+      if (n.chip) { const cr = n.chip.getBoundingClientRect(); // tether to the surface chip
+        ctx.strokeStyle = `rgba(200,244,255,${0.55 * L})`; ctx.lineWidth = 1; ctx.setLineDash([3, 3]); const right = cr.left > n.x; ctx.beginPath(); ctx.moveTo(n.x + Math.cos(right ? -0.6 : -2.5) * R, n.y + Math.sin(-0.6) * R); ctx.lineTo(right ? cr.left : cr.right, cr.top + cr.height / 2); ctx.stroke(); ctx.setLineDash([]); }
+    }
+  }
+  ctx.restore();
+  placeLabels();
+}
+
+// ---------- Label placement -------------------------------------------
+// Greedy placer, run every frame: star discs, panels and captions are obstacles; each label tries below, above, right,
+// left, then the corners; a chip tries 8 directions × 3 radii. Hovered or surface-holding nodes get a backing plate.
+const placedBoxes = [], captions = {};
+const hit = b => placedBoxes.some(o => b.x < o.x + o.w && b.x + b.w > o.x && b.y < o.y + o.h && b.y + b.h > o.y);
+const overlapArea = b => placedBoxes.reduce((t, o) => t + Math.max(0, Math.min(b.x + b.w, o.x + o.w) - Math.max(b.x, o.x)) * Math.max(0, Math.min(b.y + b.h, o.y + o.h) - Math.max(b.y, o.y)), 0);
+function placeLabels() {
+  placedBoxes.length = 0;
+  for (const id of ['hud', 'fleet', 'dock', 'controls']) { const el = document.getElementById(id); if (!el) continue; const r = el.getBoundingClientRect(); if (r.width) placedBoxes.push({ x: r.left - 6, y: r.top - 6, w: r.width + 12, h: r.height + 12 }); } // panels are obstacles too
+  for (const c of Object.values(captions)) placedBoxes.push(c); // nebula captions
+  const vis = [...sessions.values()].filter(n => n.vis >= 0.05);
+  for (const n of vis) { const r = (n.name === 'Zeus' ? 16 : n.role === 'builder' ? 9 : 8) + 10; placedBoxes.push({ x: n.x - r, y: n.y - r, w: r * 2, h: r * 2 }); }
+  // important labels claim space first
+  vis.sort((a, b) => (b.name === 'Zeus') - (a.name === 'Zeus') || (b === hoverTarget) - (a === hoverTarget) || !!b.surface - !!a.surface || !!b.needsInput - !!a.needsInput);
+  ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+  for (const n of vis) {
+    if (n.labelA < 0.05) continue; const la = n.labelA * n.vis;
+    const lines = [[n.needsInput ? `⚠ ${n.name} needs input` : n.name, n.needsInput ? `rgba(255,170,178,${la})` : `rgba(200,214,234,${0.8 * la})`, '600 15px ui-monospace, Menlo, monospace']];
+    if (n.surface && n.lens > 0.3) { const b = n.surface, K = kindOf(b.kind), d = b.detail || b.host || '', t = d.slice(0, 18) + (d.length > 18 ? '…' : '');
+      lines.push([`${K.emoji} ${K.label} · ${b.name} · ${t}`, `rgba(200,244,255,${0.9 * n.lens * n.vis})`, '14px ui-monospace, Menlo, monospace']); }
+    let w = 0; for (const l of lines) { ctx.font = l[2]; w = Math.max(w, ctx.measureText(l[0]).width); } w += 12; const h = lines.length * 18 + 6;
+    const r = (n.name === 'Zeus' ? 16 : n.role === 'builder' ? 9 : 8) + 8;
+    const slots = [[n.x - w / 2, n.y + r + 4], [n.x - w / 2, n.y - r - 4 - h], [n.x + r + 6, n.y - h / 2], [n.x - r - 6 - w, n.y - h / 2],
+      [n.x, n.y + r + 4], [n.x - w, n.y + r + 4], [n.x, n.y - r - 4 - h], [n.x - w, n.y - r - 4 - h]]; // then the diagonal corners
+    let box = null, least = Infinity; for (const [x, y] of slots) { const b = { x: Math.max(4, Math.min(W - w - 4, x)), y: Math.max(4, Math.min(H - h - 4, y)), w, h };
+      const area = overlapArea(b); if (area === 0) { box = b; break; } if (area < least) { least = area; box = b; } }
+    placedBoxes.push(box);
+    if (n === hoverTarget || n.surface) { ctx.fillStyle = `rgba(4,6,13,${0.72 * n.vis})`; ctx.beginPath(); ctx.roundRect(box.x, box.y, w, h, 4); ctx.fill(); }
+    lines.forEach((l, i) => { ctx.font = l[2]; ctx.fillStyle = l[1]; ctx.fillText(l[0], box.x + 6, box.y + 4 + i * 18); });
+    if (n.chip) { const cw = n.chip.offsetWidth || 120, ch = n.chip.offsetHeight || 20; let best = null;
+      let least = Infinity; // first free slot wins; otherwise the slot that overlaps the least
+      outer: for (const rad of [95, 140, 190]) for (const a of [-0.6, -2.5, 0.6, 2.5, -1.57, 1.57, 0, 3.14]) { const px = n.x + Math.cos(a) * rad, py = n.y + Math.sin(a) * rad;
+        const b = { x: Math.cos(a) >= -0.01 ? px : px - cw, y: py - ch / 2, w: cw, h: ch }; if (b.x < 4 || b.x + cw > W - 4 || b.y < 4) continue;
+        const area = overlapArea(b); if (area === 0) { best = b; break outer; } if (area < least) { least = area; best = b; } }
+      best = best || { x: n.x + 95, y: n.y - 38, w: cw, h: ch }; placedBoxes.push(best);
+      n.chip.style.left = best.x + 'px'; n.chip.style.top = best.y + 'px'; n.chip.style.opacity = n.lens * n.vis; }
+  }
+  for (let i = tags.length - 1; i >= 0; i--) { const t = tags[i]; t.t += 1 / 60; if (t.t > 3) { tags.splice(i, 1); continue; } // "✕ killed" tags
+    ctx.font = '600 13px ui-monospace, Menlo, monospace'; ctx.fillStyle = `rgba(255,120,130,${Math.min(1, 3 - t.t)})`; ctx.fillText(t.text, t.x - 30, t.y - 34 - t.t * 6); }
+  ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+}
+
+// ---------- Star birth and death ----------------------------------------
+// session_seen {kind: interactive|subagent|remote, parent?} and session_gone {reason: exited|killed|idle-timeout|lost}.
+const tags = [], umbilicals = [];
+function startBirth(n) {
+  n.death = null; n.flicker = 1; n.labelA = 0;
+  const par = n.kind === 'subagent' && n.parent && sessions.get(n.parent);
+  if (par) { n.x = par.x + rand(-8, 8); n.y = par.y + rand(-8, 8); n.vx = n.vy = 0; n.scale = 0.2; par.bulge = 1; n.birth = { type: 'eject', t: 0 };
+    umbilicals.push({ a: par, b: n, t: 0, rgb: REPOS[n.repo].rgb }); dockNote('s', `<b>${n.name}</b> spawned by ${par.name}`); }
+  else { const an = anchors[n.repo]; if (an) { n.x = an.x + rand(-70, 70); n.y = an.y + rand(-50, 50); } n.scale = 0.12; n.birth = { type: 'proto', t: 0 }; dockNote('b', `<b>${n.name}</b> born · ${n.repo}`); }
+}
+function startDeath(n, reason) {
+  if (n.name === 'Zeus' || n.death) return; n.birth = null; n.death = { reason, t: 0 }; n.surface = null; if (n.chip) { n.chip.remove(); n.chip = null; }
+  if (reason === 'killed') { const [r, g, b] = REPOS[n.repo].rgb, an = anchors[n.repo] || n; // one burst of sparks, drifting into the nebula
+    for (let i = 0; i < 60 && sparks.length < MAX_SPARKS; i++) { const a = rand(0, 6.283), sp = rand(60, 220);
+      sparks.push({ x: n.x, y: n.y, vx: Math.cos(a) * sp + (an.x - n.x) * 0.3, vy: Math.sin(a) * sp + (an.y - n.y) * 0.3, life: rand(0.8, 1.6), rgb: i % 3 ? [r, g, b] : [255, 255, 255], size: rand(1.5, 3) }); }
+    tags.push({ x: n.x, y: n.y, text: '✕ killed', t: 0 }); dockNote('k', `<b>${n.name}</b> killed`); }
+  else dockNote(reason === 'lost' ? 'l' : '', `<b>${n.name}</b> ${reason === 'lost' ? 'lost (socket vanished)' : reason === 'idle-timeout' ? 'idle, timed out' : 'exited'}`);
+}
+// Advances the animation clocks; returns false when the node should no longer be drawn (and removes it).
+function stepLife(n, dt) {
+  n.bulge *= 0.93;
+  if (n.birth) { const b = n.birth; b.t += dt;
+    if (b.type === 'proto') { n.scale = b.t < 1.5 ? 0.12 : Math.min(1, 0.12 + (b.t - 1.5) / 0.5 * 0.88); n.labelA = Math.max(0, Math.min(1, (b.t - 1.7) / 0.6)); if (b.t > 2.1) n.birth = null; }
+    else { n.scale = Math.min(1, 0.2 + b.t / 1.2 * 0.8); n.labelA = Math.max(0, Math.min(1, (b.t - 0.5) / 0.6)); if (b.t > 1.3) n.birth = null; }
+    return true; }
+  if (n.death) { const d = n.death; d.t += dt;
+    if (d.reason === 'killed') { n.scale = Math.max(0, 1 - d.t / 0.4); n.labelA = Math.max(0, 1 - d.t / 0.3); if (d.t > 1.5) return removeNode(n); }
+    else if (d.reason === 'lost') { n.flicker = d.t < 1.2 ? (Math.random() < 0.5 ? 1 : 0.25) : 1; n.scale = d.t < 1.2 ? 1 : Math.max(0, 1 - (d.t - 1.2) / 0.3); n.labelA = Math.max(0, 1 - d.t / 1.2); if (d.t > 1.5) return removeNode(n); }
+    else { n.scale = 1 - 0.7 * Math.min(1, d.t / 3); n.labelA = Math.max(0, 1 - d.t); if (d.t > 6) return removeNode(n); }
+    return true; }
+  n.scale += (1 - n.scale) * 0.1; n.labelA += (1 - n.labelA) * 0.1; return true;
+}
+function removeNode(n) { sessions.delete(n.name); if (n.chip) n.chip.remove(); return false; }
+// The visual layers of a birth or death, drawn in the additive pass around the star.
+function drawLife(n, core) {
+  const [r, g, b] = REPOS[n.repo].rgb;
+  if (n.birth && n.birth.type === 'proto') { const t = n.birth.t;
+    if (t < 1.5) { const R = 6 + 44 * (1 - t / 1.5); ctx.fillStyle = `rgba(${r},${g},${b},${0.35 + 0.4 * t / 1.5})`; // the dust knot contracting
+      for (let i = 0; i < 14; i++) { const a = i * 0.449 + t * 1.5, rr = R * (0.6 + 0.4 * Math.sin(i * 2.3 + t * 3)); ctx.beginPath(); ctx.arc(n.x + Math.cos(a) * rr, n.y + Math.sin(a) * rr, 1.6, 0, 7); ctx.fill(); } }
+    else { const p = Math.min(1, (t - 1.5) / 0.6); // ignition: flash + one shock ring
+      const fg = ctx.createRadialGradient(n.x, n.y, 0, n.x, n.y, 20 + 90 * p); fg.addColorStop(0, `rgba(255,255,255,${0.9 * (1 - p)})`); fg.addColorStop(0.3, `rgba(${r},${g},${b},${0.5 * (1 - p)})`); fg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = fg; ctx.beginPath(); ctx.arc(n.x, n.y, 20 + 90 * p, 0, 7); ctx.fill();
+      ctx.strokeStyle = `rgba(255,255,255,${0.9 * (1 - p)})`; ctx.lineWidth = 2.5 * (1 - p) + 0.5; ctx.beginPath(); ctx.arc(n.x, n.y, 10 + 120 * p, 0, 7); ctx.stroke(); } }
+  if (n.death) { const d = n.death;
+    if (d.reason === 'killed') { const p = Math.min(1, d.t / 0.45), q = Math.min(1, d.t / 1.1); // supernova: flash, then the shock ring
+      const fg = ctx.createRadialGradient(n.x, n.y, 0, n.x, n.y, 30 + 120 * p); fg.addColorStop(0, `rgba(255,255,255,${(1 - p)})`); fg.addColorStop(0.35, `rgba(${r},${g},${b},${0.55 * (1 - p)})`); fg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = fg; ctx.beginPath(); ctx.arc(n.x, n.y, 30 + 120 * p, 0, 7); ctx.fill();
+      ctx.strokeStyle = `rgba(255,${g},${b},${0.9 * (1 - q)})`; ctx.lineWidth = 3 * (1 - q) + 0.5; ctx.beginPath(); ctx.arc(n.x, n.y, 15 + 150 * q, 0, 7); ctx.stroke(); }
+    else if (d.reason !== 'lost') { const k = 1 - d.t / 6; // ember glow
+      const eg = ctx.createRadialGradient(n.x, n.y, 0, n.x, n.y, 26); eg.addColorStop(0, `rgba(255,110,50,${0.6 * k})`); eg.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = eg; ctx.beginPath(); ctx.arc(n.x, n.y, 26, 0, 7); ctx.fill(); } }
+  for (let i = umbilicals.length - 1; i >= 0; i--) { const u = umbilicals[i]; if (u.b !== n) continue; u.t += 1 / 60; if (u.t > 2) { umbilicals.splice(i, 1); continue; } // umbilical arc parent → child
+    const [ur, ug, ub] = u.rgb, mx = (u.a.x + u.b.x) / 2 - (u.b.y - u.a.y) * 0.3, my = (u.a.y + u.b.y) / 2 + (u.b.x - u.a.x) * 0.3;
+    ctx.strokeStyle = `rgba(${ur},${ug},${ub},${0.8 * (1 - u.t / 2)})`; ctx.lineWidth = 2.5 * (1 - u.t / 2) + 0.5; ctx.beginPath(); ctx.moveTo(u.a.x, u.a.y); ctx.quadraticCurveTo(mx, my, u.b.x, u.b.y); ctx.stroke(); }
+}
+function dockNote(cls, html) { const d = document.createElement('div'); d.className = 'note ' + cls; d.innerHTML = html; $('dock').appendChild(d);
+  setTimeout(() => { d.style.opacity = 0; setTimeout(() => d.remove(), 500); }, 6000); }
+// Demo feed: subagents spawn every 15–25 s and exit after 20–40 s; a top-level session is born every ~45 s; one is killed every ~60 s; one is lost every ~90 s.
+let spawnSeq = 4120; const NEWCOMERS = ['fix-3105', 'plan-3106', 'ff-3107', 'Nod', 'Hermes', 'build-3110', 'audit-3111'];
+function seenEv(name, repo, kind, parent) { emit({ type: 'session_seen', from: name, repo, kind, parent, summary: parent ? `spawned by ${parent}` : 'session started', socket: `/tmp/cc-socks/${name.toLowerCase().replace(/[^a-z0-9]/g, '-')}.sock`, tokens: 0 }); }
+function goneEv(n, reason) { emit({ type: 'session_gone', from: n.name, repo: n.repo, reason, summary: reason, socket: n.socket }); }
+function spawnSubagent(parentName) { const par = sessions.get(parentName); if (!par || !par.alive) return; const name = `build-${++spawnSeq}`; seenEv(name, par.repo, 'subagent', par.name);
+  setTimeout(() => { const n = sessions.get(name); if (n && n.alive) goneEv(n, 'exited'); }, rand(20000, 40000)); return name; }
+const topLevel = () => [...sessions.values()].filter(x => x.alive && !x.death && x.name !== 'Zeus' && x.kind !== 'subagent');
+function scheduleSpawns() { setTimeout(() => { spawnSubagent(Math.random() < 0.5 ? 'Zeus' : pick(topLevel()).name); scheduleSpawns(); }, rand(15000, 25000)); }
+function scheduleBirths() { setTimeout(() => { const name = NEWCOMERS.find(x => !sessions.has(x)) || `s-${Date.now() % 1000}`; seenEv(name, pick(Object.keys(REPOS)), 'interactive'); scheduleBirths(); }, 45000); }
+function scheduleKills() { setTimeout(() => { const subs = [...sessions.values()].filter(x => x.alive && x.kind === 'subagent'), v = subs.length ? pick(subs) : pick(topLevel().filter(x => !CAST.some(c => c[0] === x.name))); if (v) goneEv(v, 'killed'); scheduleKills(); }, 60000); }
+function scheduleLost() { setTimeout(() => { const v = pick(topLevel().filter(x => x.role === 'peer')); if (v) { goneEv(v, 'lost'); setTimeout(() => seenEv(v.name, v.repo, 'interactive'), rand(15000, 25000)); } scheduleLost(); }, 90000); }
+// scripted opening so the first seconds show a spawn, a birth and a supernova together
+setTimeout(() => spawnSubagent('Zeus'), 3000);
+setTimeout(() => seenEv('fix-3105', 'Quill', 'interactive'), 7500);
+setTimeout(() => { const n = sessions.get('build-4121'); if (n && n.alive) goneEv(n, 'killed'); }, 8800);
+scheduleSpawns(); scheduleBirths(); scheduleKills(); scheduleLost();
+
+// ---------- Browser control ------------------------------------------
+// {"type":"surface","session","state":"holding"|"released","surface":{kind,name,detail?,host?,id?}} (formerly "browser")
+// A surface is anything a session drives from outside its own process: a browser tab, an iOS simulator, an Xcode build,
+// an Android emulator, a desktop app. Only the shared Chrome (the owner's own profile) is single-occupancy: two holders is a conflict.
+const KINDS = {
+  'chrome-extension': { label: 'Chrome', emoji: '⌘', color: '#c8f4ff', glyph: 'chrome' }, playwright: { label: 'Playwright', emoji: '⌘', color: '#6bffb0', glyph: 'chrome' },
+  devtools: { label: 'DevTools', emoji: '⌘', color: '#ffd166', glyph: 'chrome' }, 'ios-simulator': { label: 'Simulator', emoji: '📱', color: '#f9a8d4', glyph: 'phone' },
+  'xcode-build': { label: 'Xcode build', emoji: '🔨', color: '#93c5fd', glyph: 'hammer' }, 'android-emulator': { label: 'Emulator', emoji: '🤖', color: '#86efac', glyph: 'phone-dot' },
+  'desktop-app': { label: 'Desktop', emoji: '🖥', color: '#e9d5ff', glyph: 'window' } };
+const kindOf = k => KINDS[k] || { label: k, emoji: '◇', color: '#fff', glyph: 'window' };
+const SHARED_PROFILE = 'Sam', isSharedChrome = b => b && b.kind === 'chrome-extension' && b.name === SHARED_PROFILE;
+const surfaceConflicts = new Set();
+const hostOf = u => { try { return new URL(u).host; } catch { return u || ''; } };
+// Orbiting glyph per kind. (gx, gy) is the glyph centre; ga the orbit angle; L the ring alpha.
+function drawGlyph(kind, gx, gy, ga, L, time) {
+  const g = kindOf(kind).glyph; ctx.save(); ctx.globalAlpha = L; ctx.lineWidth = 1.4; ctx.lineJoin = 'round';
+  if (g === 'chrome') { ctx.lineWidth = 2.2; [['#ff6b6b', 0], ['#ffd166', 2.094], ['#6bffb0', 4.189]].forEach(([c, o]) => { ctx.strokeStyle = c; ctx.beginPath(); ctx.arc(gx, gy, 4.5, ga + o, ga + o + 1.9); ctx.stroke(); });
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(gx, gy, 1.6, 0, 7); ctx.fill(); }
+  else if (g === 'phone' || g === 'phone-dot') { ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.roundRect(gx - 3.5, gy - 6, 7, 12, 1.6); ctx.stroke();
+    if (g === 'phone') { ctx.fillStyle = '#fff'; ctx.fillRect(gx - 1.6, gy - 5.2, 3.2, 1.2); } // the notch
+    else { ctx.fillStyle = '#4ade80'; ctx.beginPath(); ctx.arc(gx, gy + 3.5, 1.2, 0, 7); ctx.fill(); } } // the green dot
+  else if (g === 'hammer') { ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.moveTo(gx - 4, gy + 5); ctx.lineTo(gx + 1.5, gy - 0.5); ctx.stroke(); // handle
+    ctx.fillStyle = '#fff'; ctx.save(); ctx.translate(gx + 2.5, gy - 2); ctx.rotate(-0.785); ctx.fillRect(-3.5, -2, 7, 4); ctx.restore(); // head
+    ctx.strokeStyle = '#93c5fd'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(gx, gy, 8, time * 3, time * 3 + 1.4); ctx.stroke(); } // progress tick
+  else { ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.roundRect(gx - 6, gy - 4.5, 12, 9, 1.5); ctx.stroke(); // window
+    [['#ff5f57', -4], ['#febc2e', -1.5], ['#28c840', 1]].forEach(([c, dx]) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(gx + dx, gy - 2.5, 0.9, 0, 7); ctx.fill(); }); } // traffic lights
+  ctx.restore();
+}
+// Accepts the current shape and the previous "browser" shape {kind, profile, tabId, url, title}.
+function normalizeSurface(ev) { if (ev.surface) return ev.surface; const b = ev.browser || {}; return { kind: b.kind, name: b.profile, detail: b.title, host: hostOf(b.url), id: b.tabId, url: b.url }; }
+function applySurface(ev) {
+  const n = sessions.get(ev.session); if (!n) return; const sf = normalizeSurface(ev), K = kindOf(sf.kind);
+  if (ev.state === 'holding') { n.surface = { ...sf, since: n.surface && n.surface.kind === sf.kind ? n.surface.since : ev.ts }; n.lastSurface = n.surface; n.lastActive = ev.ts;
+    if (!n.chip) { n.chip = document.createElement('div'); $('chips').appendChild(n.chip);
+      n.chip.onmousemove = e => { const b = n.surface; if (!b) return; const tip = $('tip'), k = kindOf(b.kind);
+        tip.innerHTML = `<b>${n.name}</b> <span class="m">${k.emoji} ${k.label} · ${b.name}${b.id ? ' · ' + b.id : ''}</span><div class="s">${b.detail || ''}</div><div class="m">${b.url || b.host || ''}</div><div class="m">held ${Math.round((Date.now() - b.since) / 1000)}s</div>`;
+        tip.style.display = 'block'; tip.style.left = Math.min(e.clientX + 14, W - 320) + 'px'; tip.style.top = (e.clientY + 14) + 'px'; };
+      n.chip.onmouseleave = () => { $('tip').style.display = 'none'; }; }
+    n.chip.className = `chip k-${sf.kind}`; const d = [sf.name, sf.host, sf.detail].filter(Boolean).join(' · ');
+    n.chip.innerHTML = `<span class="fav" style="color:${K.color};background:${K.color}"></span><span class="ki">${K.emoji}</span><span class="tx">${d}</span>`;
+  } else { n.surface = null; if (n.chip) { const c = n.chip; n.chip = null; c.style.opacity = 0; setTimeout(() => c.remove(), 2000); } }
+  // conflict detection: only the shared Chrome is single-occupancy
+  const holders = [...sessions.values()].filter(x => isSharedChrome(x.surface));
+  const had = surfaceConflicts.has(SHARED_PROFILE);
+  if (holders.length > 1) { surfaceConflicts.add(SHARED_PROFILE); if (!had) dockWarn(holders); } else { surfaceConflicts.delete(SHARED_PROFILE); if (had) dockRemove('conflict:' + SHARED_PROFILE); }
+  renderSurfaces();
+}
+function dockWarn(holders) {
+  const first = holders.reduce((a, b) => a.surface.since <= b.surface.since ? a : b), others = holders.filter(h => h !== first);
+  const d = document.createElement('div'); d.className = 'alert warn'; d.dataset.name = 'conflict:' + SHARED_PROFILE;
+  d.innerHTML = `<b>Browser conflict</b> <span class="meta">· shared Chrome (${SHARED_PROFILE})</span><div class="q">${others.map(o => o.name).join(', ')} tried the shared Chrome while <b>${first.name}</b> holds it on ${first.surface.host || ''}</div><button>Dismiss</button>`;
+  d.querySelector('button').onclick = () => dockRemove(d.dataset.name);
+  $('dock').appendChild(d); $('dockTitle').style.display = 'block';
+}
+// Expanded by default at ≥900 px tall; collapses to a summary line whenever the HUD plus the Runners & Box dock would not fit
+// above the controls, so the test-box tile stays above the fold. A click on the heading overrides either way.
+let surfacesOpen = null, surfacesFit = true; const surfacesIsOpen = () => surfacesOpen ?? (innerHeight >= 900 && surfacesFit);
+function renderSurfaces(pass = 0) {
+  const rows = [...sessions.values()].filter(n => n.surface).sort((a, b) => a.surface.since - b.surface.since);
+  const open = surfacesIsOpen() || !rows.length, shared = rows.filter(n => isSharedChrome(n.surface)).length;
+  $('surfaces').classList.toggle('collapsed', !open); $('sSum').textContent = open ? (rows.length ? '▾' : '') : `${rows.length} surface${rows.length === 1 ? '' : 's'} · ${shared} shared ▸`;
+  const el = $('sRows'); el.className = rows.length ? '' : 'none';
+  el.innerHTML = rows.length ? rows.map(n => { const b = n.surface, K = kindOf(b.kind), shared = isSharedChrome(b);
+    const full = `${K.label} ${b.name} · ${n.name} · ${[b.host, b.detail, b.id].filter(Boolean).join(' · ')}`;
+    return `<div class="b${shared && surfaceConflicts.has(SHARED_PROFILE) ? ' conflict' : ''}" title="${full.replace(/"/g, '&quot;')}"><i style="background:${K.color};box-shadow:0 0 8px ${K.color}"></i><span>${K.emoji} ${b.name} <span class="m">· ${K.label}</span>${shared ? ' <span class="shared">SHARED</span>' : ''}</span><span class="who">${n.name} · ${Math.round((Date.now() - b.since) / 1000)}s</span><span class="host">${[b.host, b.detail, b.id].filter(Boolean).join(' · ')}</span></div>`; }).join('') : 'none in use';
+  if (pass === 0) { placeFleet(); const fb = document.querySelector('#fleet .fb'), fits = !fb || fb.scrollHeight <= fb.clientHeight + 2; // does the whole dock fit above the controls?
+    if (open && rows.length && !fits && surfacesOpen === null) { surfacesFit = false; return renderSurfaces(1); } if (!open && surfacesOpen === null && fits && fb && fb.clientHeight - fb.scrollHeight >= rows.length * 48 + 8) surfacesFit = true; } // re-expand only once the rows would fit too
+}
+setInterval(() => renderSurfaces(), 1000);
+// the Runners & Box dock sits under the HUD, whose height changes with the Surfaces tile
+function placeFleet() { const f = document.getElementById('fleet'), h = document.getElementById('hud'); if (f && h) { const top = h.getBoundingClientRect().bottom + 12; f.style.top = top + 'px'; f.style.maxHeight = (innerHeight - top - 76) + 'px'; } }
+new ResizeObserver(placeFleet).observe(document.getElementById('hud')); placeFleet();
+// Demo feed: Mike holds the shared Chrome on staging for ~20 s, BB/ALC a Playwright browser on localhost:3000, Paul tries the
+// shared Chrome mid-way (conflict), and Teapot runs an ~8 s Xcode build then holds an iOS simulator for ~25 s. Repeats every 50 s.
+function surfaceScenario() {
+  const ev = (session, state, surface) => { const n = sessions.get(session); if (n && n.alive) emit({ type: 'surface', session, state, surface, from: session, repo: n.repo, summary: `${state} ${surface.kind} ${surface.name}`, socket: n.socket }); };
+  const chrome = { kind: 'chrome-extension', name: SHARED_PROFILE, id: 'tab 1182', url: 'https://staging.orbit.example/dashboard/bookings', host: 'staging.orbit.example', detail: 'Bookings · Orbit staging' };
+  const sim = { kind: 'ios-simulator', name: 'iPhone 17 Pro', host: 'iOS 26.1', detail: 'com.teapot.app', id: '3F2A9C1E-…' };
+  setTimeout(() => ev('Teapot', 'holding', { kind: 'xcode-build', name: 'Teapot.xcodeproj', detail: 'scheme Teapot · Debug', host: 'iOS 26.1' }), 2000);
+  setTimeout(() => ev('Mike', 'holding', chrome), 2500);
+  setTimeout(() => ev('BB/ALC', 'holding', { kind: 'playwright', name: 'pw-lumen', id: 'page-1', url: 'http://localhost:3000/', host: 'localhost:3000', detail: 'lumen — dev' }), 4000);
+  setTimeout(() => ev('Teapot', 'holding', sim), 10000); // build done → simulator (same session, new kind: the ring stays, the glyph changes)
+  setTimeout(() => ev('Paul', 'holding', { ...chrome, id: 'tab 1190', url: 'https://staging.orbit.example/onboarding', detail: 'Onboarding · Orbit staging' }), 10000);
+  setTimeout(() => ev('Paul', 'released', chrome), 17000);
+  setTimeout(() => ev('Mike', 'released', chrome), 22500);
+  setTimeout(() => ev('Teapot', 'released', sim), 35000);
+  setTimeout(() => ev('BB/ALC', 'released', { kind: 'playwright', name: 'pw-lumen' }), 36000);
+  setTimeout(surfaceScenario, 50000);
+}
+surfaceScenario();
+
+// ---------- Frame ----------------------------------------------------
+let last = performance.now(), simClock = 0;
+function frame(nowMs) {
+  const dt = Math.min(0.05, (nowMs - last) / 1000); last = nowMs; simClock += dt;
+  const now = Date.now();
+  if (!window.__fg.freeze) { stepReplay(dt); stepLayout(dt); stepRays(dt); }
+
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.drawImage(stars, 0, 0, W, H);
+  drawNebulae(simClock);
+  // bloom: rays drawn tiny, blurred, composited additively, then drawn sharp on top
+  gctx.setTransform(1, 0, 0, 1, 0, 0); gctx.clearRect(0, 0, glow.width, glow.height); drawRays(gctx, GS);
+  ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.filter = 'blur(10px)'; ctx.globalAlpha = 1;
+  ctx.drawImage(glow, 0, 0, W, H); ctx.filter = 'blur(3px)'; ctx.globalAlpha = 0.8; ctx.drawImage(glow, 0, 0, W, H); ctx.restore();
+  drawRays(ctx, 1);
+  drawNodes(simClock, now);
+  updateHud(now);
+  requestAnimationFrame(frame);
+}
+
+// ---------- HUD, dock, tooltip, controls ------------------------------
+const $ = id => document.getElementById(id);
+function updateHud(now) {
+  msgTimes = msgTimes.filter(t => now - t < 60000);
+  $('hSessions').textContent = [...sessions.values()].filter(s => s.alive).length;
+  $('hRate').textContent = msgTimes.length;
+  $('hTokens').textContent = (tokensToday / 1e6).toFixed(2) + ' M';
+}
+function dockAdd(s) {
+  const d = document.createElement('div'); d.className = 'alert'; d.dataset.name = s.name;
+  d.innerHTML = `<b>${s.name}</b> <span class="meta">· ${s.repo} · ${s.role}</span><div class="q">${s.question}</div><button>Reply</button>`;
+  d.querySelector('button').onclick = () => emit({ type: 'input_cleared', from: s.name, repo: s.repo, summary: 'answered by Sam', socket: s.socket });
+  $('dock').appendChild(d); $('dockTitle').style.display = 'block';
+}
+function dockRemove(name) {
+  const d = [...document.querySelectorAll('.alert')].find(x => x.dataset.name === name); if (!d) return;
+  d.classList.add('leaving'); setTimeout(() => { d.remove(); if (!document.querySelector('.alert')) $('dockTitle').style.display = 'none'; }, 350);
+}
+function ping() { // soft two-note chime, built on demand so the page never autoplays
+  try { audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    [[660, 0], [990, 0.18]].forEach(([f, d]) => { const o = audio.createOscillator(), g = audio.createGain(); o.type = 'sine'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, audio.currentTime + d); g.gain.exponentialRampToValueAtTime(0.08, audio.currentTime + d + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + d + 0.6); o.connect(g).connect(audio.destination); o.start(audio.currentTime + d); o.stop(audio.currentTime + d + 0.7); });
+  } catch (e) { /* no audio available */ }
+}
+$('chimeBtn').onclick = () => { chime = !chime; $('chimeBtn').textContent = 'chime: ' + (chime ? 'on' : 'off'); $('chimeBtn').classList.toggle('on', chime); if (chime) ping(); };
+
+// Replay: re-fires the message rays from the last 60 s at 8× (live events keep logging, not rendering).
+$('replayBtn').onclick = () => { if (replay) return; const end = Date.now(); replay = { start: end - 60000, end, cursor: end - 60000, speed: 8 };
+  rays.length = 0; $('replayBtn').classList.add('on'); };
+function stepReplay(dt) {
+  if (!replay) { $('scrub').value = 60; $('replayLabel').textContent = 'live'; return; }
+  const next = replay.cursor + dt * 1000 * replay.speed;
+  for (const ev of log) if (ev.type === 'message' && ev.ts > replay.cursor && ev.ts <= next) { const a = sessions.get(ev.from), b = sessions.get(ev.to); if (a && b) fireRay(a, b, ev); }
+  replay.cursor = next; const pos = (replay.cursor - replay.start) / 1000;
+  $('scrub').value = Math.min(60, pos); $('replayLabel').textContent = `replay −${Math.max(0, 60 - pos).toFixed(1)} s`;
+  if (replay.cursor >= replay.end) { replay = null; $('replayBtn').classList.remove('on'); }
+}
+$('scrub').oninput = e => { // dragging the scrubber jumps the replay cursor
+  const pos = +e.target.value; const end = replay ? replay.end : Date.now();
+  replay = { start: end - 60000, end, cursor: end - 60000 + pos * 1000, speed: 8 }; rays.length = 0; $('replayBtn').classList.add('on');
+};
+
+// Hover: nearest node first, then nearest in-flight ray.
+canvas.addEventListener('mousemove', e => {
+  const mx = e.clientX, my = e.clientY; let best = null, bd = 22;
+  for (const n of sessions.values()) { const d = Math.hypot(n.x - mx, n.y - my); if (d < bd && n.vis > 0.1) { bd = d; best = n; } }
+  hoverTarget = best; const tip = $('tip');
+  if (best) { const idle = Math.round((Date.now() - best.lastActive) / 1000);
+    tip.innerHTML = `<b>${best.name}</b> <span class="m">${best.role}</span><div class="m">${best.repo} · ${best.socket}</div><div class="m">${(best.tokens / 1000).toFixed(0)}k tokens · active ${idle}s ago${best.alive ? '' : ' · gone'}</div>${best.surface ? `<div class="s" style="color:#c8f4ff">${kindOf(best.surface.kind).emoji} ${kindOf(best.surface.kind).label} · ${best.surface.name}${best.surface.id ? ' · ' + best.surface.id : ''}<br>${[best.surface.host, best.surface.detail].filter(Boolean).join(' · ')}</div>` : ''}${best.needsInput ? `<div class="s" style="color:#ffb3ba">⚠ ${best.question}</div>` : best.lastSummary ? `<div class="s">“${best.lastSummary}”</div>` : ''}`;
+  } else {
+    let br = null, brd = 12; // distance to the sampled arc
+    for (const r of rays) for (let i = 0; i <= 20; i++) { const [x, y] = bez(r, i / 20); const d = Math.hypot(x - mx, y - my); if (d < brd) { brd = d; br = r; } }
+    if (br) tip.innerHTML = `<b>${br.from} → ${br.to}</b> <span class="m">${br.tokens} tok</span><div class="s">“${br.summary}”</div>`;
+    else { tip.style.display = 'none'; return; }
+  }
+  tip.style.display = 'block'; tip.style.left = Math.min(mx + 14, W - 320) + 'px'; tip.style.top = Math.min(my + 14, H - 120) + 'px';
+});
+canvas.addEventListener('mouseleave', () => { $('tip').style.display = 'none'; hoverTarget = null; });
+
+// ---------- Boot -------------------------------------------------------
+function resize() {
+  DPR = Math.min(2, window.devicePixelRatio || 1); W = innerWidth; H = innerHeight;
+  canvas.width = W * DPR; canvas.height = H * DPR; glow.width = Math.ceil(W * GS); glow.height = Math.ceil(H * GS);
+  layoutAnchors(); buildStars();
+}
+addEventListener('resize', resize); resize();
+$('legend').innerHTML = Object.entries(REPOS).map(([k, v]) => `<span><i style="color:${v.color};background:${v.color}"></i>${k}</span>`).join('');
+for (const [name, repo, role] of CAST) emit({ type: 'session_seen', from: name, repo, kind: 'interactive', summary: 'session started', socket: '', tokens: 0 });
+sessions.get('Zeus').birth = null; sessions.get('Zeus').scale = 1; sessions.get('Zeus').labelA = 1;
+for (const s of sessions.values()) { const an = anchors[s.repo]; if (s.name !== 'Zeus') { s.x = an.x + rand(-60, 60); s.y = an.y + rand(-60, 60); } }
+scheduleMessage(); scheduleNeedsInput(); scheduleLifecycle();
+setTimeout(() => { const s = sessions.get('Paul'); emit({ type: 'needs_input', from: 'Paul', repo: s.repo, summary: QUESTIONS[0], socket: s.socket });
+  setTimeout(() => { if (s.needsInput) emit({ type: 'input_cleared', from: 'Paul', repo: s.repo, summary: 'answered', socket: s.socket }); }, 7000); }, 3500);
+const alive = () => [...sessions.values()].filter(s => s.alive);
+
+// ---------- Runners & Box (ported from ci-cd-monitor; demo-simulated) ---------------
+// Real data arrives as `runner` and `box` events (docs/event-log.md). A push that starts a CI run draws a ray to its runner bar.
+const RUNNERS = [['orb-1', 'Orbit'], ['orb-2', 'Orbit'], ['quill-1', 'Quill'], ['lumen-1', 'lumen'], ['smt-1', 'SMT']]
+  .map(([name, repo]) => ({ name, repo, state: 'idle', job: '', etaMs: 0, totalMs: 0, from: '' }));
+const ciRuns = [];            // { id, repo, workflow, status: 'queued'|'in_progress', from }
+let box = { lock: null, vitest: [], containers: [] }, ciSeq = 0;
+const fmtMs = ms => { const s = Math.max(0, Math.round(ms / 1000)); return `${(s / 60) | 0}:${String(s % 60).padStart(2, '0')}`; };
+const runnerEl = name => document.querySelector(`.runner[data-name="${name}"]`);
+
+function applyFleetEvent(ev) {
+  if (ev.type === 'runner') { const r = RUNNERS.find(r => r.name === ev.name); if (!r) return;
+    Object.assign(r, { state: ev.state, job: ev.job || '', etaMs: ev.etaMs || 0, totalMs: ev.etaMs || 0, from: ev.from || '' });
+    if (ev.state === 'busy' && ev.from && sessions.get(ev.from)) fleetRay(sessions.get(ev.from), r); }
+  else if (ev.type === 'box') box = { lock: ev.lock, vitest: ev.vitest || [], containers: ev.containers || [] };
+}
+listeners.push(ev => { if (!replay) applyFleetEvent(ev); });
+
+// Simulation: a builder pushes, its run queues, an idle runner of that repo picks it up, the ETA counts down.
+function scheduleCi(first) { setTimeout(() => {
+  const s = pick(alive().filter(x => x.name !== 'Zeus' && x.role === 'builder')); if (!s) return scheduleCi();
+  const run = { id: ++ciSeq, repo: s.repo, workflow: pick(['ci / unit', 'ci / integration', 'ci / e2e', 'build / vercel']), status: 'queued', from: s.name };
+  ciRuns.push(run);
+  emit({ type: 'message', from: s.name, to: 'Zeus', repo: s.repo, summary: `pushed dev → ${run.workflow} queued (#${run.id})`, socket: s.socket, tokens: 900 });
+  setTimeout(() => { const r = RUNNERS.find(r => r.repo === run.repo && r.state === 'idle'); if (!r) { ciRuns.splice(ciRuns.indexOf(run), 1); return; }
+    run.status = 'in_progress'; const eta = Math.round(rand(35000, 110000));
+    emit({ type: 'runner', name: r.name, state: 'busy', job: `${run.workflow} #${run.id}`, repo: run.repo, etaMs: eta, from: run.from, summary: `${run.workflow} started`, socket: '' });
+    setTimeout(() => { ciRuns.splice(ciRuns.indexOf(run), 1); emit({ type: 'runner', name: r.name, state: 'idle', job: '', repo: run.repo, etaMs: 0, summary: `${run.workflow} finished`, socket: '' }); }, eta);
+  }, rand(1500, 4000));
+  scheduleCi(); }, first ? rand(1500, 2500) : rand(7000, 13000)); }
+let boxHolder = null, boxSince = 0;
+function scheduleBox() { setInterval(() => {
+  if (!boxHolder || Date.now() - boxSince > rand(20000, 40000)) { const s = pick(alive().filter(x => x.role === 'builder'));
+    boxHolder = Math.random() < 0.25 ? null : s; boxSince = Date.now(); }
+  const h = boxHolder, id = h ? h.name.replace(/\D/g, '') || h.name.slice(0, 4).toLowerCase() : '';
+  emit({ type: 'box', from: 'watcher', repo: '', summary: h ? `box → ${h.name}` : 'box free', socket: '',
+    lock: h ? { holder: h.name, takenAt: new Date(boxSince).toISOString() } : null,
+    vitest: h ? [{ pid: 40000 + (+id || 7) * 3, etime: fmtMs(Date.now() - boxSince), worktree: `orb-${id}` }, ...(Math.random() < 0.5 ? [{ pid: 40001 + (+id || 7) * 3, etime: fmtMs((Date.now() - boxSince) * 0.6), worktree: `orb-${id}` }] : [])] : [],
+    containers: h ? [`build${id}-push-pg`] : [] });
+}, 3000); }
+
+function renderFleet() {
+  const fr = document.getElementById('fRunners'); if (!fr) return;
+  fr.innerHTML = RUNNERS.map(r => { const p = r.totalMs ? 100 - r.etaMs / r.totalMs * 100 : 0;
+    return `<div class="runner ${r.state}" data-name="${r.name}" style="--rc:${REPOS[r.repo].color};--p:${p.toFixed(0)}%"><span class="n">${r.name}</span><span class="j">${r.state === 'busy' ? r.job : 'idle · listening'}</span><span class="e">${r.state === 'busy' ? fmtMs(r.etaMs) : ''}</span></div>`; }).join('');
+  const byRepo = {}; for (const run of ciRuns) { const b = byRepo[run.repo] = byRepo[run.repo] || { q: 0, r: 0 }; run.status === 'queued' ? b.q++ : b.r++; }
+  document.getElementById('fCi').innerHTML = Object.keys(byRepo).length ? Object.entries(byRepo).map(([k, b]) => `<div class="ci"><span style="color:${REPOS[k].color}">${k}</span><span><span class="q">${b.q} queued</span> · <span class="r">${b.r} running</span></span></div>`).join('') : '<div class="ci"><span class="q">no runs queued</span></div>';
+  const fb = document.getElementById('fBox'); fb.className = 'box' + (box.lock ? ' held' : '');
+  fb.innerHTML = (box.lock ? `<div class="lock">lock <b>${box.lock.holder}</b><small>held ${fmtMs(Date.now() - new Date(box.lock.takenAt))}</small></div>` : `<div class="lock">lock <b>free</b></div>`)
+    + (box.vitest.length ? box.vitest.map(v => `<div class="vt"><span>${v.pid}</span><span>${v.etime}</span><span>vitest · ${v.worktree}</span></div>`).join('') : '<div class="none">no vitest running</div>')
+    + (box.containers.length ? box.containers.map(c => `<span class="ct">${c}</span>`).join('') : '');
+}
+setInterval(() => { for (const r of RUNNERS) if (r.state === 'busy') r.etaMs = Math.max(0, r.etaMs - 500); renderFleet(); }, 500);
+renderFleet(); scheduleCi(true); scheduleBox();
+// A push ray ends on the runner's bar in the dock: a pseudo-node at the bar's screen centre.
+function fleetRay(s, r) { const el = runnerEl(r.name); if (!el) return; const b = el.getBoundingClientRect();
+  fireRay(s, { name: r.name, x: b.left + b.width / 2, y: b.top + b.height / 2, twinkle: 0, flash: 0 }, { repo: r.repo, tokens: 3000, summary: `push → ${r.job} on ${r.name}` }); }
+window.__fg = { rays, sessions, log, freeze: false }; // debug handle for headless checks
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

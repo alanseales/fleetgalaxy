@@ -1,0 +1,17 @@
+{
+  "_comment": "Copy to config/settings.json (gitignored) and edit. Every key is optional. orchestrator: the session that grants the test box and is drawn as the sun. sharedChromeProfile: the Chrome profile several sessions share through the Claude in Chrome extension (null: no conflict check). timeZone: the clock on both pages and in alerts. boxLockDir: the test-box lock directory, one file per lane (null: no test box; keep it under your home, not a shared /tmp another account could create first). socksDir: Claude Code's session socket directory. runnerHistorySeed: an older runner history.json to seed job ETAs from. runnerContainerLabel: the Docker label naming a self-hosted runner container's fleet. runnerFleets: one entry per self-hosted runner fleet: GitHub repo, runner label, and the local checkout name its sessions report.",
+  "orchestrator": "Zeus",
+  "sharedChromeProfile": "Sam",
+  "timeZone": "America/New_York",
+  "boxLockDir": "~/.fleetgalaxy/vitest.lock",
+  "socksDir": "/tmp/cc-socks",
+  "runnerHistorySeed": null,
+  "runnerContainerLabel": "fleetgalaxy.fleet",
+  "runnerFleets": [
+    { "fleet": "orb", "repo": "example-org/orbit-core", "label": "orb-local", "local": "Orbit" },
+    { "fleet": "quill", "repo": "example-org/orbit-mail", "label": "quill-local", "local": "Orbit-mail" },
+    { "fleet": "shop", "repo": "example-org/TheCornerShop", "label": "shop-local", "local": "TheCornerShop" },
+    { "fleet": "ledger", "repo": "example-org/ledgerly", "label": "ledger-local", "local": "ledgerly" },
+    { "fleet": "starview", "repo": "example-org/starview", "label": "starview-local", "local": "Starview" }
+  ]
+}

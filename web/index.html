@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>FleetGalaxy — Deep Field</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="index.css">
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<div id="hud">
+  <h1>FleetGalaxy · deep field</h1>
+  <div class="row"><span>sessions</span><span id="hSessions">0</span></div>
+  <div class="row"><span>msgs / min</span><span id="hRate">0</span></div>
+  <div class="row"><span>tokens today</span><span id="hTokens">0</span></div>
+  <div class="quota"><div class="row"><span>weekly quota</span><span>80%</span></div><div class="bar"><i></i></div></div>
+  <div id="legend"></div>
+  <div id="surfaces"><h2>surfaces<em id="sSum"></em></h2><div id="sRows" class="none">none in use</div></div>
+</div>
+<div id="chips"></div>
+
+<div id="dock"><div id="dockTitle">needs your input</div></div>
+
+<div id="controls">
+  <button id="replayBtn" title="Replay the last 60 seconds of rays at 8× speed">⟲ replay last 60 s</button>
+  <input id="scrub" type="range" min="0" max="60" step="0.1" value="60" title="Scrub the last 60 s">
+  <span id="replayLabel">live</span>
+  <button id="chimeBtn" title="Soft chime when a session needs input">chime: off</button>
+</div>
+
+<div id="fleet">
+  <div class="fh"><span>Runners &amp; Box</span><i>▾</i></div>
+  <div class="fb">
+    <h2>self-hosted runners</h2><div id="fRunners"></div>
+    <h2>ci runs</h2><div id="fCi"></div>
+    <h2>test box</h2><div id="fBox" class="box"></div>
+  </div>
+</div>
+<div id="tip"></div>
+
+<script src="key.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

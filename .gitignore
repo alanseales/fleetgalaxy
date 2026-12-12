@@ -1,0 +1,15 @@
+node_modules/
+.env*
+*.tsbuildinfo
+.DS_Store
+data/
+test-results/
+
+# Added by ggshield
+.cache_ggshield
+
+# This machine's own settings (see config/examples/ for every key)
+/config/*.json
+# Screenshots and proof output the scripts write; only the README's demo picture is kept
+/docs/screenshots/*
+!/docs/screenshots/demo.png

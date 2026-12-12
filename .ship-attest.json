@@ -1,0 +1,8 @@
+{
+  "enforceFrom": "2026-12-08T05:14:13Z",
+  "exemptAuthors": [
+    "^[^<]*\\[bot\\] <\\d+\\+[^@<>]+\\[bot\\]@users\\.noreply\\.github\\.com>$"
+  ],
+  "major": 1,
+  "checker": "1.3.5"
+}

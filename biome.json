@@ -1,0 +1,15 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.3/schema.json",
+  "files": { "includes": ["src/**", "bin/**", "test/**", "scripts/**", "!test/fixtures"] },
+  "formatter": { "enabled": true, "indentStyle": "space", "indentWidth": 2, "lineWidth": 120 },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "suspicious": { "noExplicitAny": "off", "noAssignInExpressions": "off" },
+      "style": { "noParameterAssign": "off", "useTemplate": "off", "noNonNullAssertion": "off" },
+      "complexity": { "noForEach": "off", "useLiteralKeys": "off" }
+    }
+  },
+  "javascript": { "formatter": { "quoteStyle": "single", "semicolons": "always", "trailingCommas": "all" } }
+}

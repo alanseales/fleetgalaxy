@@ -1,0 +1,10 @@
+/* The view switch: the same two links on both pages, the current one marked with aria-current. */
+.views { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid rgba(120, 150, 200, 0.28); border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04); font: 12px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: .08em; }
+.views a { padding: 3px 12px; border-radius: 999px; color: #9fb4d6; text-decoration: none; white-space: nowrap; }
+.views a:hover { color: #fff; background: rgba(255, 255, 255, 0.08); }
+.views a:focus-visible { outline: 2px solid #38bdf8; outline-offset: 2px; }
+.views a[aria-current="page"] { color: #04060d; background: #c8f4ff; font-weight: 600; }
+.views kbd { margin-left: 6px; font: inherit; opacity: .6; }
+@media (forced-colors: active) { .views a[aria-current="page"] { outline: 2px solid CanvasText; } }
+#hud .views { margin: 0 0 10px; }

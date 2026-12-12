@@ -1,0 +1,48 @@
+{
+  "name": "fleetgalaxy",
+  "version": "0.1.0",
+  "private": false,
+  "description": "See every Claude Code session on your machine as a living galaxy, plus a local CI timeline",
+  "keywords": [
+    "claude-code",
+    "visualization",
+    "dashboard",
+    "ci",
+    "agents"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/drmuzikbpn/fleetgalaxy.git"
+  },
+  "homepage": "https://github.com/drmuzikbpn/fleetgalaxy#readme",
+  "bugs": "https://github.com/drmuzikbpn/fleetgalaxy/issues",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "bin": {
+    "fleetgalaxy": "bin/fleetgalaxy.mjs"
+  },
+  "scripts": {
+    "start": "node bin/fleetgalaxy.mjs",
+    "test": "vitest run",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run lint && npm run typecheck && npm test",
+    "screenshot": "node scripts/headless-check.mjs",
+    "prepare": "lefthook install"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.3",
+    "@types/node": "^24.0.0",
+    "lefthook": "^1.11.0",
+    "playwright": "1.64.1",
+    "typescript": "5.9.3",
+    "vitest": "^4.0.0"
+  },
+  "allowScripts": {
+    "lefthook@1.13.6": true
+  }
+}

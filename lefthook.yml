@@ -1,0 +1,12 @@
+extends:
+  - .lefthook/ship-attest.yml
+
+pre-commit:
+  parallel: true
+  commands:
+    lint:
+      run: ./node_modules/.bin/biome check . # never npx: without node_modules it fetches and runs the registry's unrelated `biome`
+    typecheck:
+      run: ./node_modules/.bin/tsc --noEmit # likewise the registry's `tsc`, which is not TypeScript
+    secrets:
+      run: ggshield secret scan pre-commit

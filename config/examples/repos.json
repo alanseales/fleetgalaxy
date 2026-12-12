@@ -1,0 +1,17 @@
+{
+  "_comment": "Friendly display names for repos (the cwd's git top-level name) used in captions, legend, dock and comms log. Anything not listed is shown as is.",
+  "names": {
+    "Orbit": "Orbit",
+    "Orbit-mail": "Quill",
+    "lumen-live": "lumen",
+    "lumen-app": "lumen",
+    "lumen-infra": "lumen",
+    "summit-trail": "SMT",
+    "smt-wt-webhook": "SMT",
+    "manus-transfer": "Manus",
+    "teapot": "Teapot",
+    "FleetGalaxy": "FleetGalaxy",
+    "Claude tooling": "Claude tooling",
+    "smt-wt-sso": "SMT"
+  }
+}

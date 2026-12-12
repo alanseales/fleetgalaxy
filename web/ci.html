@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local CI · timeline</title>
+<link rel="stylesheet" href="ci.css">
+<link rel="stylesheet" href="nav.css">
+</head>
+<body>
+<header class="top">
+  <div><h1>Local CI · timeline</h1><div class="clock" id="clock">connecting…</div></div>
+  <div class="guards" id="guards" aria-label="Guard rails"></div>
+</header>
+
+<aside class="dock" aria-label="Sessions waiting at a prompt">
+  <div class="dockHead"><span id="dockTitle" hidden>waiting on you</span><button id="chimeBtn" type="button" aria-pressed="false" title="A soft chime when a session starts waiting at a prompt">chime: off</button></div>
+  <div id="dock" role="status" aria-live="polite"></div>
+</aside>
+
+<div class="answer" id="answer" aria-live="polite"></div>
+
+<section class="panel" id="flight" aria-labelledby="flyH" style="margin-bottom:14px">
+  <h2 id="flyH">Push in flight</h2>
+  <div id="flyRows" class="readout"></div>
+</section>
+
+<section class="panel" aria-label="Timeline, three hours back to one ahead">
+  <div class="scroll" tabindex="0" role="region" aria-label="Timeline, scrolls sideways">
+    <div class="chart" id="chart"></div>
+  </div>
+  <div class="legend">
+    <span><i style="background:#38bdf8"></i>solid: happened</span>
+    <span><i style="background:repeating-linear-gradient(135deg,#a78bfa66 0 4px,#a78bfa22 4px 8px);border:1px dashed #a78bfa"></i>striped: planned, from the estimates</span>
+    <span><i style="background:#ff5c6a"></i>red: turned back, lane free while someone is in line, or no runner online</span>
+    <span><i style="background:#ffb74d"></i>amber: released, waiting for the orchestrator</span>
+  </div>
+</section>
+
+<footer class="foot">
+  <p>Live from FleetGalaxy: box, runner, health and push events for the last 3 h, the processor sampled every 10 s. <span id="conn"></span></p>
+  <p><a href="/" style="color:inherit">← the galaxy</a></p>
+</footer>
+<script src="key.js"></script>
+<script src="nav.js"></script>
+<script type="module" src="ci.js"></script>
+</body>
+</html>

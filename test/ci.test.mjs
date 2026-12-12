@@ -1,0 +1,417 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { Alerts, OVERRUN_GRACE_MS, RELEASE_WAIT_MS, STALE_REMIND_MS } from '../src/watcher/alerts.mjs';
+import { FREE_WAIT_ALERT_MS } from '../src/watcher/box.mjs';
+import { busyCores, Cpu } from '../src/watcher/cpu.mjs';
+import { Fleet } from '../src/watcher/fleet.mjs';
+import { RELAY_STALE_MS, relayState } from '../src/watcher/index.mjs';
+import { dockName, Pushes, pushTarget, stepsOnce } from '../src/watcher/pushes.mjs';
+
+const T0 = Date.parse('2026-12-08T03:00:00Z'); // 10:00 PM ET
+const iso = (ms) => new Date(ms).toISOString();
+
+describe('alerts for Zeus: one per episode, never one per tick', () => {
+  const setup = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fg-alerts-'));
+    const clock = { t: T0 };
+    const events = [];
+    const alerts = new Alerts({ emit: (e) => events.push(e), file: join(dir, 'alerts.jsonl'), now: () => clock.t });
+    const lines = () =>
+      readFileSync(join(dir, 'alerts.jsonl'), 'utf8')
+        .trim()
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => JSON.parse(l));
+    return { dir, clock, events, alerts, lines };
+  };
+  const held = (over = {}) => ({
+    lane: 2,
+    held: true,
+    holder: 'Robin',
+    takenAt: iso(T0 - 10 * 60_000),
+    stale: 'warn',
+    idleSince: iso(T0 - 2 * 60_000 - 1000),
+    lastRun: { tool: 'vitest', detail: '' },
+    ...over,
+  });
+
+  it('files disagree: after a minute, one "disagree" alert and no stale or overrun for that lane', () => {
+    const { dir, clock, alerts, lines } = setup();
+    const since = iso(T0 - 30_000);
+    const lane = held({ estimateMin: 1, filesDisagreeSince: since });
+    expect(alerts.check({ lanes: [lane], next: [] })).toEqual([]); // 30 s: Zeus may be mid-write
+    clock.t = T0 + 30_000;
+    const [a, ...rest] = alerts.check({ lanes: [lane], next: [] });
+    expect(rest).toEqual([]);
+    expect(a).toMatchObject({ kind: 'disagree', lane: 2, holder: 'Robin' });
+    expect(a.text).toMatch(/owner\.json says HELD by Robin but the owner file has not named Robin for 1 min 0 s/);
+    clock.t += 20 * 60_000;
+    expect(alerts.check({ lanes: [lane], next: [] })).toEqual([]); // once per episode
+    expect(lines().map((l) => l.kind)).toEqual(['disagree']);
+    rmSync(dir, { recursive: true });
+  });
+
+  it('stale: once, then one reminder 10 min on, then nothing; a new idle episode alerts again', () => {
+    const { dir, clock, events, alerts, lines } = setup();
+    const box = { lanes: [held()], next: ['Lumen-Legacy'] };
+    expect(alerts.check(box, {})).toHaveLength(1);
+    expect(alerts.check(box, {})).toHaveLength(0); // the next tick: the same episode
+    clock.t += STALE_REMIND_MS;
+    const [r] = alerts.check(box, {});
+    expect(r).toMatchObject({ kind: 'stale', reminder: true });
+    clock.t += STALE_REMIND_MS;
+    expect(alerts.check(box, {})).toHaveLength(0); // one reminder only
+    const first = lines()[0];
+    expect(first).toMatchObject({ kind: 'stale', lane: 2, holder: 'Robin', lastRun: 'vitest' });
+    expect(first.text).toBe(
+      'lane 2 looks stale: HELD by Robin for 10 min 0 s, no activity (process, edit or commit) for 2 min 1 s (last: vitest); 1 in line',
+    );
+    expect(events.map((e) => e.type)).toEqual(['alert', 'alert']);
+    // it ran something, then went quiet again: a new episode
+    alerts.check({ lanes: [held({ stale: 'ok', idleSince: undefined })], next: [] }, {});
+    expect(alerts.check({ lanes: [held({ idleSince: iso(clock.t - 130_000) })], next: [] }, {})).toHaveLength(1);
+    rmSync(dir, { recursive: true });
+  });
+
+  it("a lane held by a GitHub Actions run line is Zeus's to clear once no runner job is left", () => {
+    const { dir, alerts } = setup();
+    const [a] = alerts.check({ lanes: [held({ holder: 'GitHub Actions run 48316718207' })], next: [] }, {});
+    expect(a.text).toBe(
+      'lane 2: GitHub Actions run 48316718207 is stale, Zeus to clear: no runner job on this Mac for 2 min 1 s',
+    );
+    rmSync(dir, { recursive: true });
+  });
+
+  it('a lane that is busy or on env prep never alerts stale', () => {
+    const { dir, alerts } = setup();
+    expect(alerts.check({ lanes: [held({ stale: 'ok', idleSince: undefined })] }, {})).toEqual([]);
+    expect(alerts.check({ lanes: [held({ stale: 'ok', envPrep: true, idleSince: undefined })] }, {})).toEqual([]);
+    rmSync(dir, { recursive: true });
+  });
+
+  it("Zeus's own idle hold alerts stale only when someone is in line", () => {
+    const { dir, alerts } = setup();
+    const zeus = held({ holder: 'Zeus' });
+    expect(alerts.check({ lanes: [zeus] }, {})).toEqual([]);
+    const [a] = alerts.check({ lanes: [zeus], next: ['Robin'] }, {});
+    expect(a).toMatchObject({ kind: 'stale', holder: 'Zeus' });
+    expect(a.text).toMatch(/; 1 in line$/);
+    rmSync(dir, { recursive: true });
+  });
+
+  it('overrun: past the estimate by 10 min, once per take', () => {
+    const { dir, clock, alerts } = setup();
+    const lane = held({ stale: 'ok', idleSince: undefined, estimateMin: 9, takenAt: iso(T0) });
+    clock.t = T0 + 9 * 60_000 + OVERRUN_GRACE_MS;
+    expect(alerts.check({ lanes: [lane] }, {})).toEqual([]); // exactly at the line: not yet
+    clock.t += 1000;
+    const [a] = alerts.check({ lanes: [lane] }, {});
+    expect(a).toMatchObject({ kind: 'overrun', holder: 'Robin', estimateMin: 9 });
+    expect(a.text).toMatch(/^lane 2: Robin is 10 min 1 s past its 9 min estimate \(held since 10:00 PM\)$/);
+    clock.t += 60_000;
+    expect(alerts.check({ lanes: [lane] }, {})).toEqual([]);
+    rmSync(dir, { recursive: true });
+  });
+
+  it('every rule runs on every lane, however many: lane 3 stale, lane 5 overrun, lane 4 free with a queue', () => {
+    const { dir, clock, alerts } = setup();
+    clock.t = T0 + FREE_WAIT_ALERT_MS;
+    const lanes = [
+      { lane: 1, held: false },
+      held({ lane: 2, holder: 'Robin', stale: 'ok', idleSince: undefined }),
+      held({ lane: 3, holder: 'Pathfinder', takenAt: iso(T0 - 5 * 60_000) }),
+      { lane: 4, held: false, waitingSince: iso(T0) },
+      held({
+        lane: 5,
+        holder: 'Quill',
+        stale: 'ok',
+        idleSince: undefined,
+        estimateMin: 1,
+        takenAt: iso(T0 - 20 * 60_000),
+      }),
+    ];
+    const got = alerts.check({ lanes, next: ['Q1'] }, {});
+    expect(got.map((a) => [a.kind, a.lane])).toEqual([
+      ['stale', 3],
+      ['free-wait', 4],
+      ['overrun', 5],
+    ]);
+    rmSync(dir, { recursive: true });
+  });
+
+  it('released and not reassigned for 3 min while somebody waits; a lane free 3 min with a queue', () => {
+    const { dir, clock, alerts } = setup();
+    const lane = {
+      lane: 1,
+      held: false,
+      released: { holder: 'Nimbus-P0', at: iso(T0) },
+      waitingSince: iso(T0),
+    };
+    clock.t = T0 + RELEASE_WAIT_MS - 1000;
+    expect(alerts.check({ lanes: [lane], next: ['Robin'] }, {})).toEqual([]);
+    clock.t = T0 + Math.max(RELEASE_WAIT_MS, FREE_WAIT_ALERT_MS);
+    const got = alerts.check({ lanes: [lane], next: ['Robin'] }, {});
+    expect(got.map((a) => a.kind)).toEqual(['released', 'free-wait']);
+    expect(got[1].text).toBe('lane 1 has been free for 3 min 0 s while 1 waits (first: Robin)');
+    // a waiter stuck at a prompt (only the user can answer it) cannot take the lane: no free-wait while that is all there is
+    const stuck = setup();
+    stuck.clock.t = T0 + FREE_WAIT_ALERT_MS;
+    const lone = { ...lane, released: undefined };
+    expect(stuck.alerts.check({ lanes: [lone], next: ['Robin'] }, {}, new Set(['Robin']))).toEqual([]);
+    const mixed = stuck.alerts.check({ lanes: [lone], next: ['Robin', 'Quill'] }, {}, new Set(['Robin']));
+    expect(mixed.map((a) => [a.kind, a.next])).toEqual([['free-wait', 'Quill']]);
+    expect(mixed[0].text).toBe(
+      'lane 1 has been free for 3 min 0 s while 1 waits (first: Quill); 1 more blocked at a prompt',
+    );
+    rmSync(stuck.dir, { recursive: true });
+    // nobody waiting: a release is just a free lane
+    const quiet = setup();
+    quiet.clock.t = T0 + 10 * 60_000;
+    expect(quiet.alerts.check({ lanes: [{ ...lane, waitingSince: undefined }], next: [] }, {})).toEqual([]);
+    rmSync(dir, { recursive: true });
+    rmSync(quiet.dir, { recursive: true });
+  });
+
+  it('a repo with runs queued and no runner online: once per episode', () => {
+    const { dir, alerts } = setup();
+    const down = { ledgerly: { online: 0, expected: 2, queued: 1, noRunner: true } };
+    const [a] = alerts.check({ lanes: [] }, down);
+    expect(a).toMatchObject({ kind: 'no-runner', repo: 'ledgerly' });
+    expect(a.text).toBe('ledgerly: 1 run queued and no runner online (0/2)');
+    expect(alerts.check({ lanes: [] }, down)).toEqual([]);
+    alerts.check({ lanes: [] }, { ledgerly: { online: 2, expected: 2, queued: 0, noRunner: false } });
+    expect(alerts.check({ lanes: [] }, down)).toHaveLength(1); // down again: a new episode
+    rmSync(dir, { recursive: true });
+  });
+});
+
+describe('alerts survive a restart: an episode already sent is not sent again', () => {
+  it('a new Alerts on the same file carries the open episodes, reminder included; an ended one can fire anew', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fg-carry-'));
+    const file = join(dir, 'alerts.jsonl');
+    const clock = { t: T0 };
+    const box = {
+      lanes: [
+        {
+          lane: 2,
+          held: true,
+          holder: 'Robin',
+          takenAt: iso(T0 - 600_000),
+          stale: 'warn',
+          idleSince: iso(T0 - 130_000),
+        },
+      ],
+      next: [],
+    };
+    const first = new Alerts({ emit: () => {}, file, now: () => clock.t });
+    expect(first.check(box, {})).toHaveLength(1);
+    clock.t += 60_000;
+    // the watcher restarts: its idle clock starts over (a new idleSince), but the episode is the same take
+    const restarted = { lanes: [{ ...box.lanes[0], idleSince: iso(clock.t - 125_000) }], next: [] };
+    const second = new Alerts({ emit: () => {}, file, now: () => clock.t });
+    expect(second.check(restarted, {})).toHaveLength(0);
+    clock.t += STALE_REMIND_MS;
+    expect(second.check(restarted, {})).toMatchObject([{ reminder: true }]); // the reminder still comes, once
+    const third = new Alerts({ emit: () => {}, file, now: () => clock.t + 1000 });
+    expect(third.check(restarted, {})).toHaveLength(0); // and is not repeated after another restart
+    expect(third.check({ lanes: [], next: [] }, {})).toHaveLength(0); // the episode ends …
+    expect(third.check(restarted, {})).toHaveLength(1); // … and the next one alerts
+    rmSync(dir, { recursive: true });
+  });
+});
+
+describe('fleet health: runners online / expected per repo', () => {
+  it('GitHub registered runners when known, Docker otherwise; queued with none online is noRunner', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fg-fleet-'));
+    const events = [];
+    const fleet = new Fleet({ emit: (e) => events.push(e), historyFile: join(dir, 'h.json') });
+    fleet.registered = { orb: { online: 6, expected: 6 }, ledger: { online: 0, expected: 2 } };
+    fleet.dockerUp = { shop: 4 };
+    fleet.ciEmitted = { ledgerly: { queued: 1, running: 0 }, Orbit: { queued: 0, running: 1 } };
+    const h = fleet.health();
+    expect(h.Orbit).toMatchObject({ online: 6, expected: 6, running: 1, noRunner: false });
+    expect(h.TheCornerShop).toMatchObject({ online: 4, expected: 4, docker: 4 });
+    expect(h.ledgerly).toMatchObject({ online: 0, expected: 2, queued: 1, noRunner: true });
+    expect(h.Starview).toBeUndefined(); // no runners and no runs: not a fleet here
+    fleet.emitHealth();
+    fleet.emitHealth();
+    expect(events.filter((e) => e.type === 'fleet_health')).toHaveLength(1); // on change only
+    expect(events[0].summary).toBe('ledgerly 0/2 online · 1 queued');
+    rmSync(dir, { recursive: true });
+  });
+
+  it('ciRunFor: a queued or running run for the commit, by a 7+ character prefix of its sha', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fg-fleet-'));
+    const fleet = new Fleet({ emit: () => {}, historyFile: join(dir, 'h.json') });
+    fleet.remote = { orb: { runs: [{ runId: 1, headSha: '3837a3147c0ffee0000000000000000000000000', jobs: [] }] } };
+    expect(fleet.ciRunFor({ sha: '3837a3147' })).toBe(true);
+    expect(fleet.ciRunFor({ sha: '3837a31' })).toBe(true);
+    expect(fleet.ciRunFor({ sha: '3837a3' })).toBe(false); // too short to name a commit
+    expect(fleet.ciRunFor({ sha: 'deadbeef1' })).toBe(false);
+    expect(fleet.ciRunFor({ runId: 1 })).toBe(true); // a run that holds the lane itself
+    expect(fleet.ciRunFor({ runId: 2 })).toBe(false);
+    expect(fleet.ciRunFor({})).toBe(false);
+    fleet.remote = { orb: { runs: [], error: 'rate limited' } };
+    expect(fleet.ciRunFor({ sha: '3837a3147' })).toBe(false);
+    rmSync(dir, { recursive: true });
+  });
+});
+
+describe('cpu: cores busy and percent every 10 s', () => {
+  const t = (idle, busy) => ({ times: { user: busy, nice: 0, sys: 0, idle, irq: 0 } });
+  it('busy cores from tick deltas; samples kept a day and written to their own file', () => {
+    expect(busyCores([t(0, 0), t(0, 0)], [t(50, 50), t(100, 0)])).toBe(0.5);
+    const dir = mkdtempSync(join(tmpdir(), 'fg-cpu-'));
+    const file = join(dir, 'cpu.jsonl');
+    writeFileSync(
+      file,
+      `${JSON.stringify({ ts: T0 - 25 * 3600_000, busy: 1 })}\n${JSON.stringify({ ts: T0 - 60_000, busy: 2 })}\n`,
+    );
+    let reading = [t(0, 0), t(0, 0), t(0, 0), t(0, 0)];
+    const cpu = new Cpu({ file, cpus: () => reading, loadavg: () => [7.61, 11.9, 14.2], now: () => T0 });
+    expect(cpu.history().map((s) => s.busy)).toEqual([2]); // the day-old sample is dropped
+    reading = [t(0, 100), t(0, 100), t(100, 0), t(50, 50)];
+    expect(cpu.sample()).toEqual({ ts: T0, busy: 2.5, cores: 4, pct: 63, load: [7.6, 11.9, 14.2] });
+    expect(cpu.history(T0 - 1).map((s) => s.busy)).toEqual([2.5]);
+    rmSync(dir, { recursive: true });
+  });
+});
+
+describe('relay: who is telling Zeus', () => {
+  it('on while the heartbeat is fresh, off since the last beat after 90 s', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fg-relay-'));
+    const f = join(dir, 'relay.json');
+    expect(relayState(f, T0)).toEqual({ on: false, since: null });
+    writeFileSync(f, JSON.stringify({ since: iso(T0 - 3600_000), beat: iso(T0 - 30_000) }));
+    expect(relayState(f, T0)).toEqual({ on: true, since: iso(T0 - 3600_000) });
+    expect(relayState(f, T0 + RELAY_STALE_MS)).toEqual({ on: false, since: iso(T0 - 30_000) });
+    rmSync(dir, { recursive: true });
+  });
+});
+
+describe('pushes: ship, gate steps, docked or turned back', () => {
+  it('reads the refspec target and the dock name', () => {
+    expect(pushTarget(' origin HEAD:dev')).toBe('dev');
+    expect(pushTarget(' -u origin feat/x')).toBe('feat/x');
+    expect(pushTarget(' origin +refs/heads/main:refs/heads/main')).toBe('main');
+    expect(pushTarget('')).toBeNull();
+    expect(dockName('git@github.com:example-org/orbit-core.git')).toBe('orbit-core');
+    expect(dockName('https://github.com/Org/lumen-camera-ios')).toBe('lumen-camera-ios');
+  });
+
+  it('a push is seen, its gate steps listed, and it ends docked when origin/<branch> moved to its sha', () => {
+    const events = [];
+    const clock = { t: T0 };
+    const refs = { 'refs/remotes/origin/dev': 'old' };
+    const parents = new Map([
+      [11, 10],
+      [12, 11],
+    ]);
+    const pushes = new Pushes({
+      emit: (e) => events.push(e),
+      now: () => clock.t,
+      sessionOfPid: () => 'Nimbus-P0',
+      repoOf: () => 'Orbit',
+      ancestorIn: (pid, known) => {
+        for (let p = pid; p; p = parents.get(p) ?? 0) if (known.has(p)) return p;
+        return null;
+      },
+      git: (_dir, args) =>
+        args[0] === 'remote'
+          ? 'git@github.com:Org/orbit-core.git'
+          : args[1] === 'HEAD'
+            ? '4dbbdc826aaaa'
+            : (refs[args[1]] ?? null),
+    });
+    const push = {
+      pid: 10,
+      ppid: 1,
+      etime: '00:01',
+      command: 'git -C /x/code/Orbit-nimbus push origin HEAD:dev',
+    };
+    pushes.tick([push]);
+    pushes.tick([push, { pid: 12, ppid: 11, etime: '00:30', command: 'node /x/node_modules/.bin/vitest run' }]);
+    expect(pushes.snapshot().flying[0]).toMatchObject({
+      session: 'Nimbus-P0',
+      dock: 'orbit-core',
+      branch: 'dev',
+      sha: '4dbbdc826',
+      approach: 1,
+      steps: ['vitest'],
+    });
+    expect(JSON.stringify(pushes.snapshot())).not.toContain('/x/code'); // never a path
+    refs['refs/remotes/origin/dev'] = '4dbbdc826aaaa';
+    clock.t += 300_000;
+    pushes.tick([]);
+    expect(events.at(-1)).toMatchObject({ type: 'push', phase: 'end', outcome: 'docked', endedAt: T0 + 300_000 });
+  });
+
+  it('two gate tools running side by side are each listed once, however many ticks they run for', () => {
+    const events = [];
+    const pushes = new Pushes({
+      emit: (e) => events.push(e),
+      sessionOfPid: () => 'Nimbus-P0',
+      cwdOfPid: () => '/x/code/Orbit-nimbus',
+      ancestorIn: (pid, known) => (known.has(10) && (pid === 11 || pid === 12) ? 10 : null),
+      git: (_d, args) => (args[0] === 'remote' ? 'git@github.com:Org/orbit-core.git' : 'abc'),
+    });
+    const rows = [
+      { pid: 10, ppid: 1, etime: '00:01', command: 'git push origin dev' },
+      { pid: 11, ppid: 10, etime: '00:10', command: 'node /x/node_modules/.bin/vitest run' },
+      { pid: 12, ppid: 10, etime: '00:10', command: 'tsc --noEmit' },
+    ];
+    for (let i = 0; i < 50; i++) pushes.tick(rows);
+    expect(pushes.snapshot().flying[0].steps).toEqual(['vitest', 'tsc']);
+    expect(events.filter((e) => e.phase === 'step')).toHaveLength(2);
+  });
+
+  it('a gate that runs a tool again lists it once but is turned back at the tool that ran last', () => {
+    const events = [];
+    const pushes = new Pushes({
+      emit: (e) => events.push(e),
+      sessionOfPid: () => 'Nimbus-P0',
+      cwdOfPid: () => '/x/code/Orbit-nimbus',
+      ancestorIn: (pid, known) => (known.has(10) && pid > 10 ? 10 : null),
+      git: (_d, args) =>
+        args[0] === 'remote' ? 'git@github.com:Org/orbit-core.git' : args[1] === 'HEAD' ? 'abc' : 'old',
+    });
+    const push = { pid: 10, ppid: 1, etime: '00:01', command: 'git push origin dev' };
+    const vitest = { pid: 11, ppid: 10, etime: '00:10', command: 'node /x/node_modules/.bin/vitest run' };
+    pushes.tick([push, vitest]);
+    pushes.tick([push, { pid: 12, ppid: 10, etime: '00:10', command: 'tsc --noEmit' }]);
+    pushes.tick([push, { ...vitest, pid: 13 }]);
+    expect(pushes.snapshot().flying[0]).toMatchObject({ steps: ['vitest', 'tsc'], at: 'vitest' });
+    pushes.tick([]);
+    expect(events.at(-1).summary).toBe('turned back: orbit-core · dev at vitest');
+  });
+
+  it('a logged push event with steps repeated is read back with each step once', () => {
+    expect(stepsOnce({ type: 'push', steps: ['vitest', 'tsc', 'vitest', 'tsc'] }).steps).toEqual(['vitest', 'tsc']);
+    const other = { type: 'msg', steps: ['a', 'a'] };
+    expect(stepsOnce(other)).toBe(other);
+  });
+
+  it('a push whose ref did not move was turned back at its last step, and the next try is approach 2', () => {
+    const events = [];
+    const pushes = new Pushes({
+      emit: (e) => events.push(e),
+      sessionOfPid: () => 'Nimbus-P0',
+      cwdOfPid: () => '/x/code/Orbit-nimbus',
+      ancestorIn: (pid, known) => (known.has(pid === 21 ? 20 : -1) ? 20 : null),
+      git: (_d, args) =>
+        args[0] === 'remote' ? 'git@github.com:Org/orbit-core.git' : args[1] === 'HEAD' ? 'abc' : 'old',
+    });
+    const push = { pid: 20, ppid: 1, etime: '00:01', command: 'git push origin nimbus-p0' };
+    pushes.tick([push, { pid: 21, ppid: 20, etime: '00:10', command: 'tsc --noEmit' }]);
+    pushes.tick([]);
+    expect(events.at(-1)).toMatchObject({
+      outcome: 'turned back',
+      steps: ['tsc'],
+      summary: 'turned back: orbit-core · nimbus-p0 at tsc',
+    });
+    pushes.tick([{ ...push, pid: 30 }]);
+    expect(pushes.snapshot().flying[0].approach).toBe(2);
+  });
+});

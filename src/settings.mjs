@@ -1,0 +1,88 @@
+// @ts-check
+// Everything that belongs to one machine and one fleet, read once at start from the config directory:
+// $FLEETGALAXY_CONFIG, else config/ in this checkout. Each file there is optional; a missing one falls back to
+// config/examples/, which documents every key. The real files are gitignored, so a checkout carries only examples.
+// The test run points FLEETGALAXY_CONFIG at config/examples (vitest.config.mjs), so no machine's own settings leak in.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const HERE = path.dirname(new URL(import.meta.url).pathname);
+export const EXAMPLES_DIR = path.join(HERE, '..', 'config', 'examples');
+export const CONFIG_DIR = process.env.FLEETGALAXY_CONFIG
+  ? path.resolve(process.env.FLEETGALAXY_CONFIG)
+  : path.join(HERE, '..', 'config');
+
+/** The config file to read: the machine's own when it exists, else the example. */
+export function configFile(name) {
+  const own = path.join(CONFIG_DIR, name);
+  return fs.existsSync(own) ? own : path.join(EXAMPLES_DIR, name);
+}
+
+const home = (p) => (typeof p === 'string' && p.startsWith('~/') ? path.join(os.homedir(), p.slice(2)) : p);
+
+/**
+ * @typedef {{fleet: string, repo: string, label: string, local: string}} FleetDef
+ * @typedef {{
+ *   orchestrator: string,
+ *   sharedChromeProfile: string | null,
+ *   timeZone: string,
+ *   boxLockDir: string | null,
+ *   socksDir: string,
+ *   runnerHistorySeed: string | null,
+ *   runnerContainerLabel: string,
+ *   runnerFleets: FleetDef[],
+ * }} Settings
+ */
+
+/** @type {Settings} */
+export const DEFAULTS = {
+  orchestrator: 'orchestrator',
+  sharedChromeProfile: null,
+  timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  boxLockDir: null,
+  socksDir: '/tmp/cc-socks',
+  runnerHistorySeed: null,
+  runnerContainerLabel: 'fleetgalaxy.fleet',
+  runnerFleets: [],
+};
+
+/** @param {unknown} z */
+const validZone = (z) => {
+  if (typeof z !== 'string' || !z) return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: z });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** Pure: defaults overlaid with a parsed settings object; unknown keys and `_comment` are dropped. */
+export function mergeSettings(raw) {
+  /** @type {any} */
+  const out = { ...DEFAULTS };
+  for (const k of Object.keys(DEFAULTS)) if (raw && raw[k] !== undefined) out[k] = raw[k];
+  if (!validZone(out.timeZone)) out.timeZone = DEFAULTS.timeZone; // a typo'd zone would make every clock (server alerts, both pages) throw
+  out.boxLockDir = home(out.boxLockDir);
+  out.socksDir = home(out.socksDir);
+  out.runnerHistorySeed = home(out.runnerHistorySeed);
+  return /** @type {Settings} */ (out);
+}
+
+function load() {
+  try {
+    return mergeSettings(JSON.parse(fs.readFileSync(configFile('settings.json'), 'utf8')));
+  } catch {
+    return mergeSettings({});
+  }
+}
+
+export const SETTINGS = load();
+
+/** The part of the settings the pages need: who the orchestrator is, the shared browser profile, the clock. */
+export const pageSettings = () => ({
+  orchestrator: SETTINGS.orchestrator,
+  sharedChromeProfile: SETTINGS.sharedChromeProfile,
+  timeZone: SETTINGS.timeZone,
+});

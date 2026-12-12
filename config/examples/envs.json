@@ -1,0 +1,125 @@
+{
+  "_comment": "Environment lanes per app. `repos` are local checkout / worktree names (a cwd whose path contains one of them belongs to the app). `hosts` map a browser host to the staging or prod lane; any localhost:<port> maps to the local lane of the app whose dev server owns that port. Fill in hosts as apps gain them; unknown hosts are ignored. `lanes` lists the lanes an app has (default local, staging, prod); a lane an app does not have is shown as n/a. `datastores` are local ports listed in the local chip's hover, never shown as lanes.",
+  "apps": {
+    "Orbit": {
+      "repos": [
+        "Orbit",
+        "orbit-core",
+        "cal-",
+        "orb"
+      ],
+      "hosts": {
+        "staging": [
+          "staging.orbit.example",
+          "staging.orb.example"
+        ],
+        "prod": [
+          "orbit.example",
+          "www.orbit.example",
+          "orb.example"
+        ]
+      },
+      "freezeLane": "staging"
+    },
+    "Quill": {
+      "repos": [
+        "Orbit-mail",
+        "orbit-mail",
+        "quill-"
+      ],
+      "hosts": {
+        "staging": [
+          "staging-quill.orbit.example",
+          "quill-staging.orbit.example"
+        ],
+        "prod": [
+          "quill.orbit.example"
+        ]
+      }
+    },
+    "lumen": {
+      "repos": [
+        "lumen-live",
+        "lumen-app",
+        "lumen-infra",
+        "lumen"
+      ],
+      "lanes": [
+        "local",
+        "prod"
+      ],
+      "hosts": {
+        "prod": [
+          "preview.lumen.example",
+          "preview.lumencast.example",
+          "preview-admin.lumencast.example"
+        ]
+      },
+      "appPorts": [
+        5002,
+        5010
+      ],
+      "datastores": {
+        "mssql": 14333,
+        "postgres": 15432,
+        "redis": 16379
+      }
+    },
+    "SMT": {
+      "repos": [
+        "summit-trail",
+        "smt-wt-webhook",
+        "smt"
+      ],
+      "lanes": [
+        "local",
+        "prod"
+      ],
+      "hosts": {
+        "prod": [
+          "pathfinder.example",
+          "www.pathfinder.example",
+          "summit.example"
+        ]
+      },
+      "appPorts": [
+        3010,
+        3011
+      ],
+      "datastores": {
+        "mysql (dev)": 3337
+      },
+      "ignorePortRanges": [
+        [
+          3300,
+          3399
+        ]
+      ]
+    },
+    "Teapot": {
+      "repos": [
+        "teapot"
+      ],
+      "hosts": {
+        "staging": [],
+        "prod": []
+      }
+    }
+  },
+  "localPorts": {
+    "min": 3000,
+    "max": 9999,
+    "ignore": [
+      3337,
+      4777,
+      5000,
+      5037,
+      5433,
+      14333,
+      15432,
+      16379
+    ]
+  },
+  "orchestratorLog": "~/.claude/projects/-Users-sam-code-Orbit/zeus/orchestrator-state.md",
+  "orchestratorApp": "Orbit"
+}
