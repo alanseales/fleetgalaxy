@@ -111,6 +111,59 @@ export function boxHistory(boxEvents, current, now) {
 }
 
 /**
+ * Who is in line for the box, in order: the queue, or the older `next` list of names. Only the session and its estimate.
+ * @param {any} box @returns {{session: string, estimateMin?: number, estimate_min?: number}[]}
+ */
+export function queueOf(box) {
+  return (box?.queue?.length ? box.queue : (box?.next || []).map((/** @type {string} */ s) => ({ session: s })))
+    .map((/** @type {any} */ q) => (typeof q === 'string' ? { session: q } : q))
+    .filter((/** @type {any} */ q) => q?.session);
+}
+
+/**
+ * Who was in line during [from, to], and for how long of it, from the box events (oldest first) and the current box:
+ * what a "free · in line" block was waiting on. The state in force at `from` counts, so a queue that formed earlier is
+ * still seen.
+ * @param {any[]} boxEvents @param {any} current @param {number} from @param {number} to @param {number} now
+ * @returns {{who: string, ms: number}[]} in order of first seen
+ */
+export function inLineDuring(boxEvents, current, from, to, now) {
+  const snaps = [...boxEvents.map((e) => [e, ms(e.ts) || now]), ...(current ? [[current, now]] : [])];
+  /** @type {Map<string, number>} */
+  const out = new Map();
+  for (let i = 0; i < snaps.length; i++) {
+    const a = Math.max(snaps[i][1], from);
+    const b = Math.min(i + 1 < snaps.length ? snaps[i + 1][1] : to, to);
+    if (b <= a) continue;
+    for (const q of queueOf(snaps[i][0])) out.set(q.session, (out.get(q.session) || 0) + (b - a));
+  }
+  return [...out].map(([who, t]) => ({ who, ms: t }));
+}
+
+/**
+ * Interval packing: each item takes the first row whose last item has ended by its start, so items that overlap in
+ * time sit on separate rows and never paint over each other's labels, and items that do not overlap share row 0.
+ * `minSpan` is the shortest an item is drawn (a bar has a minimum width), so a short bar still reserves its room.
+ * @param {{from: number, to: number}[]} items @param {number} [minSpan]
+ * @returns {number[]} each item's row, in input order
+ */
+export function packRows(items, minSpan = 0) {
+  const order = items.map((_, i) => i).sort((a, b) => items[a].from - items[b].from || a - b);
+  /** @type {number[]} */
+  const ends = [];
+  /** @type {number[]} */
+  const rows = new Array(items.length);
+  for (const i of order) {
+    const { from, to } = items[i];
+    let r = ends.findIndex((e) => e <= from);
+    if (r < 0) r = ends.length;
+    rows[i] = r;
+    ends[r] = Math.max(to, from + minSpan);
+  }
+  return rows;
+}
+
+/**
  * Planned blocks from the estimates: each held lane until takenAt + estimate, then the queue in order, each session
  * into whichever lane frees first.
  * @param {any} box current box snapshot @param {number} now
@@ -136,9 +189,7 @@ export function plan(box, now) {
       freeAt[n] = now + DEFAULT_EST_MIN * 60_000; // held with no estimate: assume a while yet
     }
   }
-  const queue = (box?.queue?.length ? box.queue : (box?.next || []).map((/** @type {string} */ s) => ({ session: s })))
-    .map((/** @type {any} */ q) => (typeof q === 'string' ? { session: q } : q))
-    .filter((/** @type {any} */ q) => q?.session && !holders.has(q.session));
+  const queue = queueOf(box).filter((q) => !holders.has(q.session));
   for (const q of queue) {
     const n = nums.reduce((a, b) => (freeAt[b] < freeAt[a] ? b : a)); // whichever lane frees first
     const est = q.estimateMin || q.estimate_min;
@@ -188,14 +239,14 @@ export function fleetJobs(runnerEvents, runners, now) {
   /** @type {Record<string, any[]>} */
   const out = Object.create(null);
   for (const j of done.sort((a, b) => a.from - b.from)) {
-    const list = (out[j.fleet] ||= []);
-    /** @type {number[]} */
-    const rowEnds = [];
-    for (const x of list) rowEnds[x.row] = Math.max(rowEnds[x.row] || 0, x.to);
-    let row = rowEnds.findIndex((e) => e <= j.from);
-    if (row < 0) row = rowEnds.length;
-    const { fleet: _f, ...rest } = j;
-    list.push({ ...rest, row });
+    const { fleet: f, ...rest } = j;
+    (out[f] ||= []).push(rest);
+  }
+  for (const list of Object.values(out)) {
+    const rows = packRows(list);
+    list.forEach((j, i) => {
+      j.row = rows[i];
+    });
   }
   return out;
 }
@@ -283,6 +334,7 @@ export function pushLanes(snapshot, pushEvents, now) {
       approach: p.approach || 1,
       sha: p.sha || '',
       at: p.at || (p.steps || []).at(-1) || null, // what ran last; older events carry only steps
+      steps: p.steps || [],
     });
   }
   return [...lanes.values()];
@@ -294,10 +346,7 @@ export function pushLanes(snapshot, pushEvents, now) {
  */
 export function answers({ box, health, cpu, relay, now, fmtTime, orchestrator = 'the orchestrator' }) {
   const ls = lanesOf(box);
-  const dur = (/** @type {number} */ d) => {
-    const m = Math.max(0, Math.round(d / 60_000));
-    return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
-  };
+  const dur = fmtDuration;
   const lanes = laneNumbers(box).map((n) => {
     const l = ls.find((x) => x.lane === n);
     if (!l?.held) {
@@ -352,6 +401,78 @@ export function answers({ box, health, cpu, relay, now, fmtTime, orchestrator = 
       },
     ],
   };
+}
+
+/** "12 min", "1 h 5 min": a span in whole minutes. @param {number} d milliseconds */
+export function fmtDuration(d) {
+  const m = Math.max(0, Math.round(d / 60_000));
+  return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
+}
+
+/**
+ * Everything the page knows about one bar, for its detail panel: a full title and label/value rows, nothing truncated.
+ * The bar's own fields only, plus what the caller looked up (a session's repo, who was in line), so it stays inside
+ * what may appear (see the top of this file).
+ * @param {any} b a bar: {kind, from, to, open, ...} as the page drew it
+ * @param {{fmtTime: (t: number) => string, now: number, orchestrator?: string}} ctx
+ * @returns {{title: string, rows: [string, string][]}}
+ */
+export function barDetail(b, { fmtTime, now, orchestrator = 'the orchestrator' }) {
+  /** @type {[string, string | null | undefined | false][]} */
+  const r = [];
+  const span = (/** @type {string} */ a = 'Started', /** @type {string} */ z = 'Ended') => {
+    r.push([a, fmtTime(b.from)]);
+    r.push([z, b.open ? `still going (now ${fmtTime(now)})` : fmtTime(b.to)]);
+    r.push(['Duration', `${fmtDuration((b.open ? now : b.to) - b.from)}${b.open ? ' so far' : ''}`]);
+  };
+  let title = '';
+  if (b.kind === 'held') {
+    title = `${b.who} · held test box lane ${b.lane}`;
+    r.push(['Session', b.who], ['Repo', b.repo], ['Lane', String(b.lane)]);
+    span('Took the lane', 'Gave it back');
+    if (b.estimateMin) {
+      const est = b.from + b.estimateMin * 60_000;
+      r.push(['Estimate', `${b.estimateMin} min, done ~${fmtTime(est)}`]);
+      const end = b.open ? now : b.to;
+      if (end > est) r.push(['Over estimate by', fmtDuration(end - est)]);
+    } else r.push(['Estimate', 'none given']);
+  } else if (b.kind === 'free-wait') {
+    title = `Lane ${b.lane} · free while someone was in line`;
+    r.push(['Lane', String(b.lane)]);
+    span('Lane went free', 'Taken again');
+    const w = b.waiting || [];
+    r.push(['Waiting', w.length ? w.map((/** @type {any} */ x) => `${x.who} (${fmtDuration(x.ms)} of it)`).join(', ') : 'not recorded']);
+  } else if (b.kind === 'released') {
+    title = `Lane ${b.lane} · released by ${b.who}`;
+    r.push(['Released by', b.who], ['Lane', String(b.lane)]);
+    span('Released', `Taken up by ${orchestrator}`);
+  } else if (b.kind === 'plan') {
+    title = `${b.who} · planned on lane ${b.lane}`;
+    r.push(['Session', b.who], ['Repo', b.repo], ['Lane', String(b.lane)]);
+    r.push(['Expected start', `~${fmtTime(b.from)}`], ['Expected end', `~${fmtTime(b.to)}`]);
+    r.push(['Estimate', b.guess ? `none given: drawn ${fmtDuration(b.to - b.from)}` : fmtDuration(b.to - b.from)]);
+  } else if (b.kind === 'lock') {
+    title = `${b.label} · ${b.who ? `held by ${b.who}` : 'frozen'}`;
+    r.push(['Lock', b.label], ['Held by', b.who], ['Frozen', b.frozen ? 'yes' : null]);
+    span('Since', 'Until');
+  } else if (b.kind === 'job') {
+    title = `${b.repo} · ${b.job || 'job'} on ${b.runner}`;
+    r.push(['Repo', b.repo], ['Runner', b.runner], ['Job', b.job || 'not named'], ['Branch', b.branch]);
+    span();
+  } else if (b.kind === 'down') {
+    title = `${b.repo} · ${b.noRunner ? 'queued with no runner online' : 'runners offline'}`;
+    r.push(['Repo', b.repo], ['What', b.noRunner ? 'runs queued with no runner online' : 'runners offline']);
+    span();
+  } else if (b.kind === 'push') {
+    const outcome = b.open ? 'in flight' : b.outcome || 'ended';
+    title = `${b.who} → ${b.dock} · approach ${b.approach} · ${outcome}`;
+    r.push(['Session', b.who], ['Dock', b.dock], ['Branch', b.branch], ['Sha', b.sha || 'not known']);
+    r.push(['Approach', String(b.approach)], ['Outcome', outcome]);
+    r.push([b.open ? 'At step' : b.outcome === 'docked' ? 'Last step' : 'Turned back at', b.at]);
+    r.push(['Steps run', b.steps?.length ? b.steps.join(' → ') : null]);
+    span();
+  }
+  return { title, rows: /** @type {[string, string][]} */ (r.filter(([, v]) => v != null && v !== false && v !== '')) };
 }
 
 /** Where on the axis a time falls, in percent, clamped. @param {number} t @param {number} start @param {number} end */

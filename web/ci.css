@@ -82,9 +82,15 @@ progress::-moz-progress-bar { background: var(--bar, var(--warn)); border-radius
   .lane .l small { display: block; color: var(--dim); font-size: 12px; }
   .lane .l.bad small { color: #ff8a94; }
   .track { position: relative; block-size: 26px; }
-  .blk { position: absolute; inset-block: 2px; inset-inline-start: var(--a); inline-size: max(var(--w), 6px); border-radius: 4px; overflow: hidden;
+  .blk { font: inherit; border: 0; margin: 0; text-align: start; cursor: pointer; line-height: 16px;
+    position: absolute; inset-block: 2px; inset-inline-start: var(--a); inline-size: max(var(--w), 6px); border-radius: 4px; overflow: hidden;
     background: color-mix(in srgb, var(--oc) 70%, transparent); box-shadow: 0 0 10px color-mix(in srgb, var(--oc) 45%, transparent);
     color: #06101c; font-size: 12px; font-weight: 600; padding: 3px 6px; white-space: nowrap; text-overflow: ellipsis; }
+  /* every bar is a button that opens its detail panel */
+  .blk:hover { filter: brightness(1.2); }
+  .blk:focus-visible { outline: 2px solid #fff; outline-offset: 1px; z-index: 4; }
+  /* bars that overlap in time sit on sub-rows of their lane (packRows), never on top of each other */
+  .track.stack .blk:not(.job) { inset-block: auto; inset-block-start: calc(2px + var(--row, 0) * 24px); block-size: 22px; }
   .blk.plan { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--oc) 32%, transparent) 0 6px, color-mix(in srgb, var(--oc) 16%, transparent) 6px 12px);
     border: 1px dashed var(--oc); box-shadow: none; color: #fff; }
   .blk.refused { --oc: var(--alert); }
@@ -179,3 +185,16 @@ progress::-moz-progress-bar { background: var(--bar, var(--warn)); border-radius
 .answer [data-card='disk'].bad { --bar: var(--alert); }
 .answer [data-card='disk']:is(.warn, .bad) b { color: inherit; }
 .answer [data-card='disk'] progress { display: block; margin-block: 6px 4px; }
+
+/* the detail panel behind every bar: a modal dialog under the bar it came from (ci.js places it with --x and --y) */
+dialog.detail { background: #0a1020; color: var(--fg); border: 1px solid rgba(120,150,200,.4); border-radius: 10px; padding: 14px 16px;
+  inline-size: min(440px, calc(100vw - 16px)); max-block-size: calc(100dvh - 16px); overflow: auto; box-shadow: 0 12px 40px rgba(0,0,0,.6); }
+dialog.detail:modal { margin: 0; inset: var(--y, 8px) auto auto var(--x, 8px); overscroll-behavior: contain; }
+dialog.detail::backdrop { background: rgba(2,4,10,.35); overflow: hidden; overscroll-behavior: contain; }
+dialog.detail h1 { font-size: 14px; letter-spacing: 0; text-transform: none; color: #fff; margin: 0 0 10px; overflow-wrap: anywhere; }
+dialog.detail dl { margin: 0; font-size: 13px; }
+dialog.detail dd { margin: 0; }
+dialog.detail form { margin-block-start: 12px; text-align: end; }
+dialog.detail button { font: inherit; font-size: 12px; color: var(--fg); background: rgba(255,255,255,.06); border: 1px solid var(--line);
+  border-radius: 6px; padding: 4px 12px; cursor: pointer; }
+dialog.detail button:focus-visible { outline: 2px solid #38bdf8; outline-offset: 2px; }

@@ -2,20 +2,25 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   answers,
+  barDetail,
   boxHistory,
   cpuRuns,
   DEFAULT_EST_MIN,
   diskReading,
   fleetDown,
   fleetJobs,
+  fmtDuration,
+  inLineDuring,
   isDown,
   laneCountChanges,
   laneTracks,
   onlineLabel,
   ownerColour,
+  packRows,
   pct,
   plan,
   pushLanes,
+  queueOf,
 } from '../web/ci-model.mjs';
 
 // B live, the pure part: blocks on one axis from the watcher's events and state.
@@ -391,5 +396,195 @@ describe('diskReading', () => {
     expect(diskReading(null)).toBeNull();
     expect(diskReading({})).toBeNull();
     expect(diskReading({ freeBytes: 1, totalBytes: 0 })).toBeNull();
+  });
+});
+
+describe('bars never paint over each other (owner, 2026-12-13: "this is too hard to read")', () => {
+  it('overlapping intervals go to different rows; ones that do not overlap reuse row 0', () => {
+    // a long approach with its turned-back and docked bars on top of it, as on the screenshot
+    const items = [
+      { from: 0, to: 100 },
+      { from: 20, to: 40 },
+      { from: 50, to: 60 },
+      { from: 100, to: 120 }, // starts as the first ends: row 0 again
+      { from: 30, to: 55 }, // overlaps both the long one and the 20–40 one
+    ];
+    expect(packRows(items)).toEqual([0, 1, 1, 0, 2]);
+    expect(
+      packRows([
+        { from: 0, to: 10 },
+        { from: 10, to: 20 },
+        { from: 30, to: 40 },
+      ]),
+    ).toEqual([0, 0, 0]);
+    expect(packRows([])).toEqual([]);
+  });
+  it('rows are by start time whatever order the items come in, and no two items on a row overlap', () => {
+    const items = [
+      { from: 50, to: 60 },
+      { from: 0, to: 100 },
+      { from: 20, to: 40 },
+    ];
+    const rows = packRows(items);
+    expect(rows).toEqual([1, 0, 1]);
+    for (let i = 0; i < items.length; i++)
+      for (let k = i + 1; k < items.length; k++)
+        if (rows[i] === rows[k]) expect(items[i].to <= items[k].from || items[k].to <= items[i].from).toBe(true);
+  });
+  it('a bar drawn wider than its time (minSpan) keeps the next one off its row', () => {
+    const items = [
+      { from: 0, to: 1 },
+      { from: 3, to: 10 },
+    ];
+    expect(packRows(items)).toEqual([0, 0]);
+    expect(packRows(items, 5)).toEqual([0, 1]);
+  });
+});
+
+describe('the detail panel behind every bar', () => {
+  it('who was in line while a lane sat free, and for how much of it', () => {
+    const t = NOW - min(60);
+    const events = [
+      {
+        ts: t - min(10),
+        lanes: [{ lane: 1, held: true, holder: 'Robin' }],
+        queue: [{ session: 'Juno', what: 'a note' }],
+      },
+      { ts: t, lanes: [{ lane: 1, held: false, waitingSince: iso(t) }], queue: [{ session: 'Juno' }] },
+      { ts: t + min(5), lanes: [{ lane: 1, held: false, waitingSince: iso(t) }], queue: ['Juno', 'Vega'] },
+      { ts: t + min(12), lanes: [{ lane: 1, held: true, holder: 'Juno' }], queue: [{ session: 'Vega' }] },
+    ];
+    expect(inLineDuring(events, null, t, t + min(12), NOW)).toEqual([
+      { who: 'Juno', ms: min(12) },
+      { who: 'Vega', ms: min(7) },
+    ]);
+    // the state before the window does not leak in when it ended exactly at the start
+    expect(
+      inLineDuring(
+        [
+          { ts: t - min(5), queue: ['Juno'] },
+          { ts: t, queue: [] },
+        ],
+        null,
+        t,
+        t + min(5),
+        NOW,
+      ),
+    ).toEqual([]);
+    expect(queueOf({ next: ['A', 'B'] }).map((q) => q.session)).toEqual(['A', 'B']);
+    expect(queueOf({ queue: [null, { session: '' }, 'C'] }).map((q) => q.session)).toEqual(['C']);
+  });
+
+  it('a push bar shows session, dock, branch, sha, approach, outcome, steps and times, untruncated', () => {
+    const d = barDetail(
+      {
+        kind: 'push',
+        who: 'Nimbus-P0',
+        dock: 'orbit-core',
+        branch: 'nimbus-p0',
+        sha: 'abc1234',
+        approach: 1,
+        outcome: 'turned back',
+        open: false,
+        at: 'vitest',
+        steps: ['tsc', 'vitest'],
+        from: NOW - min(30),
+        to: NOW - min(20),
+      },
+      { fmtTime, now: NOW },
+    );
+    expect(d.title).toBe('Nimbus-P0 → orbit-core · approach 1 · turned back');
+    expect(Object.fromEntries(d.rows)).toEqual({
+      Session: 'Nimbus-P0',
+      Dock: 'orbit-core',
+      Branch: 'nimbus-p0',
+      Sha: 'abc1234',
+      Approach: '1',
+      Outcome: 'turned back',
+      'Turned back at': 'vitest',
+      'Steps run': 'tsc → vitest',
+      Started: fmtTime(NOW - min(30)),
+      Ended: fmtTime(NOW - min(20)),
+      Duration: '10 min',
+    });
+  });
+
+  it('a free-wait bar says what was waiting and how long; an open bar says it is still going', () => {
+    const d = barDetail(
+      { kind: 'free-wait', lane: 2, from: NOW - min(75), to: NOW, open: true, waiting: [{ who: 'Juno', ms: min(70) }] },
+      { fmtTime, now: NOW },
+    );
+    const rows = Object.fromEntries(d.rows);
+    expect(d.title).toBe('Lane 2 · free while someone was in line');
+    expect(rows.Waiting).toBe('Juno (1 h 10 min of it)');
+    expect(rows['Taken again']).toBe(`still going (now ${fmtTime(NOW)})`);
+    expect(rows.Duration).toBe('1 h 15 min so far');
+    expect(
+      Object.fromEntries(
+        barDetail({ kind: 'free-wait', lane: 1, from: 0, to: 1, open: false }, { fmtTime, now: NOW }).rows,
+      ).Waiting,
+    ).toBe('not recorded');
+  });
+
+  it('held, planned, job, down and lock bars each carry their facts; unknowns are left out, not blank', () => {
+    const ctx = { fmtTime, now: NOW };
+    const held = Object.fromEntries(
+      barDetail(
+        {
+          kind: 'held',
+          who: 'Robin',
+          lane: 1,
+          from: NOW - min(50),
+          to: NOW,
+          open: true,
+          estimateMin: 30,
+          repo: 'orbit-core',
+        },
+        ctx,
+      ).rows,
+    );
+    expect(held).toMatchObject({ Session: 'Robin', Repo: 'orbit-core', Lane: '1', 'Over estimate by': '20 min' });
+    expect(held.Estimate).toBe(`30 min, done ~${fmtTime(NOW - min(20))}`);
+    const plan = barDetail({ kind: 'plan', who: 'Vega', lane: 2, from: NOW, to: NOW + min(20), guess: true }, ctx);
+    expect(Object.fromEntries(plan.rows)).toEqual({
+      Session: 'Vega',
+      Lane: '2',
+      'Expected start': `~${fmtTime(NOW)}`,
+      'Expected end': `~${fmtTime(NOW + min(20))}`,
+      Estimate: 'none given: drawn 20 min',
+    });
+    const job = Object.fromEntries(
+      barDetail(
+        {
+          kind: 'job',
+          repo: 'orbit-core',
+          runner: 'orb-1',
+          job: 'unit',
+          from: NOW - min(9),
+          to: NOW - min(2),
+          open: false,
+        },
+        ctx,
+      ).rows,
+    );
+    expect(job).toMatchObject({ Repo: 'orbit-core', Runner: 'orb-1', Job: 'unit', Duration: '7 min' });
+    expect(job.Branch).toBeUndefined();
+    expect(barDetail({ kind: 'down', repo: 'ledgerly', noRunner: true, from: 0, to: 1, open: false }, ctx).title).toBe(
+      'ledgerly · queued with no runner online',
+    );
+    expect(
+      barDetail({ kind: 'lock', label: 'orbit staging', who: null, frozen: true, from: 0, to: NOW, open: true }, ctx)
+        .title,
+    ).toBe('orbit staging · frozen');
+  });
+
+  it('fmtDuration reads in minutes, hours past sixty', () => {
+    expect([
+      fmtDuration(0),
+      fmtDuration(min(59)),
+      fmtDuration(min(60)),
+      fmtDuration(min(125)),
+      fmtDuration(-5),
+    ]).toEqual(['0 min', '59 min', '1 h 0 min', '2 h 5 min', '0 min']);
   });
 });

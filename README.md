@@ -39,7 +39,9 @@ watches: everything comes from local files and local commands, and the server an
 
 - Answer cards first: who holds the test box, who is next, the processor, CI and disk.
 - Then three hours back and one ahead on one axis: a track per test-box lane, runner fleet and push, so a push
-  turned back at lint and retried reads left to right.
+  turned back at lint and retried reads left to right. Bars that overlap in time stack on rows of their own.
+- Click any bar (or Tab to it and press Enter) for everything known about it: who, repo or dock, branch, sha, times,
+  outcome, and for a lane left free, who was in line.
 
 Switch views with the buttons or the keys `g` and `t`.
 

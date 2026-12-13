@@ -3,6 +3,7 @@
 import {
   AFTER_MS,
   answers,
+  barDetail,
   BEFORE_MS,
   boxHistory,
   cpuRuns,
@@ -12,9 +13,11 @@ import {
   onlineLabel,
   fleetJobs,
   fleetOfRunner,
+  inLineDuring,
   laneCountChanges,
   laneTracks,
   ownerColour,
+  packRows,
   pct,
   plan,
   pushLanes,
@@ -134,9 +137,46 @@ function connect() {
 function lane(label, sub, bad, track) {
   return h('div', { class: 'lane' }, h('div', { class: `l${bad ? ' bad' : ''}` }, label, sub ? h('small', {}, sub) : null), track);
 }
-function blk(cls, a, w, text, title, oc, extra = {}) {
-  return h('div', { class: `blk ${cls}`, title, style: { '--a': `${a}%`, '--w': `${w}%`, ...(oc ? { '--oc': oc } : {}), ...extra } }, text);
+/** Every bar drawn by the last render, by its stable key (`data-k`): what its detail panel shows. */
+let bars = /** @type {Map<string, any>} */ (new Map());
+/**
+ * One bar: a real button, so a click, Enter or Space opens its detail panel. `bar` is the item (kind, from, to, …) and
+ * its stable key, so the panel and the focus survive the redraw every second.
+ */
+function blk(cls, a, w, text, title, oc, extra, bar) {
+  bars.set(bar.key, bar);
+  return h(
+    'button',
+    {
+      type: 'button',
+      class: `blk ${cls}`,
+      title,
+      'aria-label': title,
+      'aria-haspopup': 'dialog',
+      'data-k': bar.key,
+      style: { '--a': `${a}%`, '--w': `${w}%`, ...(oc ? { '--oc': oc } : {}), ...(extra || {}) },
+    },
+    text,
+  );
 }
+/**
+ * A track whose bars never paint over each other: bars that overlap in time go to sub-rows (packRows), and a bar
+ * reserves at least the width it is drawn at (MIN_BAR of the axis), so no label ever runs under another.
+ * @param {{from: number, to: number, args: any[]}[]} items blk's arguments, less the row @param {number} minSpan
+ */
+function stackTrack(items, minSpan) {
+  const rows = packRows(items, minSpan);
+  const n = rows.reduce((m, r) => Math.max(m, r + 1), 1);
+  return h(
+    'div',
+    { class: 'track stack', style: { 'block-size': `${n * 24 + 2}px` } },
+    ...items.map((it, i) => {
+      const [cls, a, w, text, title, oc, extra, bar] = it.args;
+      return blk(cls, a, w, text, title, oc, { ...(extra || {}), '--row': rows[i] }, bar);
+    }),
+  );
+}
+const MIN_BAR = 0.012; // a bar's CSS minimum width (6px) as a share of the narrowest track (the chart's 820px less the labels)
 
 function render() {
   const st = S.state;
@@ -146,6 +186,9 @@ function render() {
   const end = now + AFTER_MS;
   const P = (/** @type {number} */ t) => pct(t, start, end);
   const W = (/** @type {number} */ a, /** @type {number} */ b) => Math.max(0, P(b) - P(a));
+  const minSpan = (end - start) * MIN_BAR;
+  bars = new Map();
+  const repoOf = (/** @type {string} */ name) => (st.sessions || []).find((/** @type {any} */ s) => s.name === name)?.repo;
   renderWaiting(st.sessions || [], now);
   // In line but stuck at a prompt only the user can answer: cannot take a lane until he does (the watcher's free-wait rule).
   const stuck = new Set((st.sessions || []).filter((s) => s.alive && (s.status === 'waiting' || s.needsInput)).map((s) => s.name));
@@ -305,34 +348,31 @@ function render() {
         : l?.released
           ? `released, waiting for ${ORCH}`
           : 'free';
-    const kids = [];
+    /** @type {{from: number, to: number, args: any[]}[]} */
+    const items = [];
     for (const b of hist[n] || []) {
       if (b.to < start) continue;
       const from = Math.max(b.from, start);
+      const bar = { ...b, lane: n, key: `box|${n}|${b.kind}|${b.from}` };
+      const until = b.open ? 'now' : fmtTime(b.to);
       if (b.kind === 'held') {
         const est = b.estimateMin ? b.from + b.estimateMin * 60_000 : 0;
-        kids.push(
-          blk(
-            b.open ? 'open' : '',
-            P(from),
-            W(from, b.to),
-            b.who,
-            `${b.who} ${fmtTime(b.from)}–${b.open ? 'now' : fmtTime(b.to)}${est ? ` · estimate ~${fmtTime(est)}` : ''}`,
-            ownerColour(b.who),
-          ),
-        );
+        const title = `${b.who} ${fmtTime(b.from)}–${until}${est ? ` · estimate ~${fmtTime(est)}` : ''}`;
+        items.push({ from, to: b.to, args: [b.open ? 'open' : '', P(from), W(from, b.to), b.who, title, ownerColour(b.who), null, { ...bar, repo: repoOf(b.who) }] });
       } else if (b.kind === 'free-wait') {
-        kids.push(blk('wait', P(from), W(from, b.to), 'free · in line', `free ${fmtTime(b.from)}–${b.open ? 'now' : fmtTime(b.to)} while someone was in line`));
+        const title = `free ${fmtTime(b.from)}–${until} while someone was in line`;
+        items.push({ from, to: b.to, args: ['wait', P(from), W(from, b.to), 'free · in line', title, null, null, bar] });
       } else if (b.kind === 'released') {
-        kids.push(blk('rel', P(from), W(from, b.to), 'released', `released by ${b.who} ${fmtTime(b.from)}, waiting for ${ORCH}`));
+        items.push({ from, to: b.to, args: ['rel', P(from), W(from, b.to), 'released', `released by ${b.who} ${fmtTime(b.from)}, waiting for ${ORCH}`, null, null, bar] });
       }
     }
-    for (const b of planned[n] || [])
-      kids.push(
-        blk('plan', P(b.from), W(b.from, Math.min(b.to, end)), b.who, `${b.who} ~${fmtTime(b.from)}–${fmtTime(b.to)}${b.guess ? ' (no estimate)' : ''}`, ownerColour(b.who)),
-      );
-    if (!kids.length) kids.push(h('span', { class: 'free' }, 'free'));
-    rows.push(lane(`Lane ${n}`, sub, !!l?.waitingSince || l?.stale === 'bad' || !!l?.filesDisagreeSince, h('div', { class: 'track' }, ...kids)));
+    (planned[n] || []).forEach((b, i) => {
+      const title = `${b.who} ~${fmtTime(b.from)}–${fmtTime(b.to)}${b.guess ? ' (no estimate)' : ''}`;
+      const bar = { ...b, kind: 'plan', lane: n, open: false, repo: repoOf(b.who), key: `plan|${n}|${i}|${b.who}` };
+      items.push({ from: b.from, to: Math.min(b.to, end), args: ['plan', P(b.from), W(b.from, Math.min(b.to, end)), b.who, title, ownerColour(b.who), null, bar] });
+    });
+    const track = items.length ? stackTrack(items, minSpan) : h('div', { class: 'track' }, h('span', { class: 'free' }, 'free'));
+    rows.push(lane(`Lane ${n}`, sub, !!l?.waitingSince || l?.stale === 'bad' || !!l?.filesDisagreeSince, track));
   }
 
   // shared locks: env lanes held or frozen, and held browser surfaces
@@ -354,7 +394,20 @@ function render() {
           k.label,
           k.who || (k.frozen ? 'frozen' : ''),
           false,
-          h('div', { class: 'track' }, blk('open', P(from), W(from, now), k.who || 'frozen', `${k.who || 'frozen'} since ${fmtTime(k.since)}`, k.who ? ownerColour(k.who) : '#94a3b8')),
+          h(
+            'div',
+            { class: 'track' },
+            blk('open', P(from), W(from, now), k.who || 'frozen', `${k.who || 'frozen'} since ${fmtTime(k.since)}`, k.who ? ownerColour(k.who) : '#94a3b8', null, {
+              kind: 'lock',
+              label: k.label,
+              who: k.who,
+              frozen: k.frozen,
+              from: k.since,
+              to: now,
+              open: true,
+              key: `lock|${k.label}`,
+            }),
+          ),
         ),
       );
     }
@@ -378,7 +431,18 @@ function render() {
     for (const d of down[repo] || []) {
       if (d.to < start) continue;
       const from = Math.max(d.from, start);
-      kids.push(blk('down', P(from), W(from, d.to), d.noRunner ? 'queued, no runner' : 'runners offline', `${d.noRunner ? 'queued with no runner online' : 'runners offline'} ${fmtTime(d.from)}–${d.open ? 'now' : fmtTime(d.to)}`));
+      kids.push(
+        blk(
+          'down',
+          P(from),
+          W(from, d.to),
+          d.noRunner ? 'queued, no runner' : 'runners offline',
+          `${d.noRunner ? 'queued with no runner online' : 'runners offline'} ${fmtTime(d.from)}–${d.open ? 'now' : fmtTime(d.to)}`,
+          null,
+          null,
+          { ...d, kind: 'down', repo, key: `down|${repo}|${d.from}` },
+        ),
+      );
     }
     const js = (jobs[f] || []).filter((j) => j.to >= start);
     const rowsUsed = js.reduce((m, j) => Math.max(m, j.row + 1), 0);
@@ -393,6 +457,7 @@ function render() {
           `${j.runner} · ${j.job}${j.branch ? ` · ${j.branch}` : ''} · ${fmtTime(j.from)}–${j.open ? 'now' : fmtTime(j.to)}`,
           ownerColour(repo),
           { '--row': j.row },
+          { ...j, kind: 'job', repo, key: `job|${j.runner}|${j.from}` },
         ),
       );
     }
@@ -406,22 +471,22 @@ function render() {
   if (pl.length) {
     rows.push(h('div', { class: 'group' }, 'Pushes · ship to dock'));
     for (const x of pl) {
-      const kids = x.pushes
+      // a push that overlaps another (a still-flying approach beside its turned-back one) gets a row of its own
+      const items = x.pushes
         .filter((p) => p.to >= start)
         .map((p) => {
           const from = Math.max(p.from, start);
           const cls = p.open ? 'open' : p.outcome === 'docked' ? 'docked' : 'refused';
-          const text = p.open ? `approach ${p.approach}${p.at ? ` · ${p.at}` : ''}` : p.outcome === 'docked' ? `docked ${p.sha}` : `✕${p.at ? ` ${p.at}` : ''}`;
-          return blk(
-            cls,
-            P(from),
-            W(from, p.to),
-            text,
-            `approach ${p.approach} · ${p.sha || '?'} · ${fmtTime(p.from)}–${p.open ? 'now' : fmtTime(p.to)}${p.outcome ? ` · ${p.outcome}` : ''}${p.at ? ` at ${p.at}` : ''}`,
-            p.open ? ownerColour(x.who) : null,
-          );
+          const text = p.open
+            ? `approach ${p.approach}${p.at ? ` · ${p.at}` : ''}`
+            : p.outcome === 'docked'
+              ? `docked ${p.sha}`
+              : `✕ approach ${p.approach}${p.at ? ` · ${p.at}` : ''}`;
+          const title = `approach ${p.approach} · ${p.sha || '?'} · ${fmtTime(p.from)}–${p.open ? 'now' : fmtTime(p.to)}${p.outcome ? ` · ${p.outcome}` : ''}${p.at ? ` at ${p.at}` : ''}`;
+          const bar = { ...p, kind: 'push', who: x.who, dock: x.dock, branch: x.branch, key: `push|${x.who}|${x.dock}|${x.branch}|${p.from}|${p.approach}` };
+          return { from, to: p.to, args: [cls, P(from), W(from, p.to), text, title, p.open ? ownerColour(x.who) : null, null, bar] };
         });
-      rows.push(lane(x.who, `→ ${x.dock} · ${x.branch}`, false, h('div', { class: 'track' }, ...kids)));
+      rows.push(lane(x.who, `→ ${x.dock} · ${x.branch}`, false, stackTrack(items, minSpan)));
     }
   }
 
@@ -473,7 +538,11 @@ function render() {
       ),
     ),
   );
-  growSmoothly(/** @type {HTMLElement} */ (document.getElementById('chart')), () => chartEl().replaceChildren(...rows));
+  // the chart is rebuilt every second: a focused bar is found again by its key, so Tab and Enter keep working
+  const active = /** @type {HTMLElement | null} */ (document.activeElement);
+  const focusKey = active && chartEl().contains(active) ? active.dataset.k : undefined;
+  growSmoothly(chartEl(), () => chartEl().replaceChildren(...rows));
+  if (focusKey) barEl(focusKey)?.focus({ preventScroll: true });
 }
 
 // Sessions waiting at a prompt, as the galaxy's dock shows them: a red card per session, a chime if Sam turned it
@@ -560,6 +629,52 @@ function growSmoothly(el, redraw) {
   };
   ease.onfinish = done;
   ease.oncancel = done;
+}
+
+/** The bar drawn now for a key; compared as data, never built into a selector. @param {string} key */
+const barEl = (key) => /** @type {HTMLElement | undefined} */ ([...chartEl().querySelectorAll('.blk[data-k]')].find((b) => /** @type {HTMLElement} */ (b).dataset.k === key));
+
+// The detail panel: everything known about one bar, untruncated. A modal <dialog closedby="any">: Esc, a click outside
+// or Close shuts it. Placed under the bar it came from (above it when there is no room), kept on screen.
+const detail = /** @type {HTMLDialogElement} */ (document.getElementById('detail'));
+let detailKey = '';
+function openDetail(/** @type {HTMLElement} */ btn) {
+  let bar = bars.get(btn.dataset.k || '');
+  if (!bar) return;
+  // who was in line: worked out on opening, not for every bar on every redraw
+  if (bar.kind === 'free-wait') bar = { ...bar, waiting: inLineDuring(S.box, S.state?.box, bar.from, bar.open ? Date.now() : bar.to, Date.now()) };
+  const d = barDetail(bar, { fmtTime, now: Date.now(), orchestrator: ORCH });
+  /** @type {HTMLElement} */ (document.getElementById('detailH')).textContent = d.title;
+  /** @type {HTMLElement} */ (document.getElementById('detailRows')).replaceChildren(...d.rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]));
+  detailKey = bar.key;
+  const r = btn.getBoundingClientRect();
+  detail.showModal();
+  const w = detail.offsetWidth;
+  const ht = detail.offsetHeight;
+  let y = r.bottom + 6;
+  if (y + ht > innerHeight - 8) y = Math.max(8, r.top - ht - 6);
+  detail.style.setProperty('--x', `${Math.max(8, Math.min(r.left, innerWidth - w - 8))}px`);
+  detail.style.setProperty('--y', `${y}px`);
+}
+chartEl().addEventListener('click', (e) => {
+  const btn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest?.('.blk[data-k]'));
+  if (btn) openDetail(btn);
+});
+// the bar that opened it was likely redrawn while it was open: give focus back to the one drawn now
+detail.addEventListener('close', () => barEl(detailKey)?.focus({ preventScroll: true }));
+// light dismiss where `closedby` is missing (Safari): a press and release both outside the panel
+if (!('closedBy' in HTMLDialogElement.prototype)) {
+  const outside = (/** @type {PointerEvent} */ e) => {
+    const r = detail.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  let pressedOutside = false;
+  detail.addEventListener('pointerdown', (e) => {
+    pressedOutside = outside(e);
+  });
+  detail.addEventListener('pointerup', (e) => {
+    if (pressedOutside && outside(e)) detail.close();
+  });
 }
 
 await refreshState();
