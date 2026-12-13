@@ -84,6 +84,9 @@ export class Watcher {
       cwdOfPid,
       repoOf: (dir) => resolveRepo(dir),
       ancestorIn: (pid, known) => this.procs.ancestorIn(pid, known),
+      claudePidsOf,
+      sessionOfClaudePid: (pid) => this.sessions.pidMap().get(pid) || null,
+      sessionsIn: (dir) => this.sessions.namesIn(dir),
     });
     this.cpu = new Cpu({ file: path.join(this.dataDir, 'cpu.jsonl') });
     this.events.subscribe((ev) => {

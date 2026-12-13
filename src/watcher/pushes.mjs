@@ -61,7 +61,9 @@ export class Pushes {
   /**
    * @param {{emit: (ev: any) => void, sessionOfPid?: (pid: number) => string|null, cwdOfPid?: (pid: number) => string|null,
    *   repoOf?: (dir: string) => string|null, git?: (dir: string, args: string[]) => string|null, now?: () => number,
-   *   ancestorIn?: (pid: number, known: Set<number>) => number|null}} opts
+   *   ancestorIn?: (pid: number, known: Set<number>) => number|null,
+   *   claudePidsOf?: (pids: number[]) => Map<number, number>, sessionOfClaudePid?: (pid: number) => string|null,
+   *   sessionsIn?: (dir: string) => string[]}} opts
    */
   constructor(opts) {
     this.emit = opts.emit;
@@ -71,10 +73,29 @@ export class Pushes {
     this.git = opts.git || git;
     this.now = opts.now || (() => Date.now());
     this.ancestorIn = opts.ancestorIn || (() => null);
+    this.claudePidsOf = opts.claudePidsOf || (() => new Map());
+    this.sessionOfClaudePid = opts.sessionOfClaudePid || (() => null);
+    this.sessionsIn = opts.sessionsIn || (() => []);
     /** @type {Map<number, any>} pid → the push in flight */
     this.flying = new Map();
     /** @type {any[]} pushes that ended, newest last */
     this.done = [];
+  }
+
+  /**
+   * Whose push this is. A push a session ran in the background is reparented to launchd, so its tree reaches no
+   * session; it still carries the session's CLAUDE_PID. Failing both, the one live session working in that repo,
+   * and none when two are: a wrong name is worse than "unknown session".
+   * @param {number} pid @param {string} dir @returns {string|null}
+   */
+  whose(pid, dir) {
+    const byTree = this.sessionOfPid(pid);
+    if (byTree) return byTree;
+    const claude = this.claudePidsOf([pid]).get(pid);
+    const byEnv = claude ? this.sessionOfClaudePid(claude) : null;
+    if (byEnv) return byEnv;
+    const here = [...new Set(this.sessionsIn(dir))];
+    return here.length === 1 ? here[0] : null;
   }
 
   /**
@@ -94,7 +115,7 @@ export class Pushes {
       const branch = pushTarget(m?.[2] || '') || this.git(dir, ['rev-parse', '--abbrev-ref', 'HEAD']);
       const sha = this.git(dir, ['rev-parse', 'HEAD']);
       const dock = dockName(this.git(dir, ['remote', 'get-url', 'origin']) || '');
-      const session = this.sessionOfPid(r.pid);
+      const session = this.whose(r.pid, dir);
       const prior = this.done.filter(
         (p) => p.session === session && p.dock === dock && p.branch === branch && now - p.endedAt < 6 * 3600_000,
       );

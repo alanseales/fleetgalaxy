@@ -378,6 +378,18 @@ export class SessionTracker {
     return s ? { pid: s.pid, cwd: s.cwd, lastSummary: s.lastSummary } : null;
   }
 
+  /**
+   * Live top-level sessions whose working directory is `dir` or inside it. @param {string} dir @returns {string[]}
+   */
+  namesIn(dir) {
+    if (!dir) return [];
+    const root = dir.replace(/\/+$/, '');
+    const out = [];
+    for (const s of this.sessions.values())
+      if (s.alive && s.cwd && (s.cwd === root || s.cwd.startsWith(`${root}/`))) out.push(s.name);
+    return out;
+  }
+
   /** Registered pid → session name, for process ancestry lookups. */
   pidMap() {
     /** @type {Map<number, string>} */

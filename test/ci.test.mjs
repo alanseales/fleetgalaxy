@@ -432,6 +432,31 @@ describe('pushes: ship, gate steps, docked or turned back', () => {
     expect(events.at(-1)).toMatchObject({ type: 'push', phase: 'end', outcome: 'docked', endedAt: T0 + 300_000 });
   });
 
+  it('a push run in the background is still named: by its CLAUDE_PID, else by the one session in that repo', () => {
+    const base = {
+      emit: () => {},
+      now: () => T0,
+      sessionOfPid: () => null, // reparented to launchd: no session in its tree
+      repoOf: () => 'Orbit',
+      git: (_dir, args) => (args[0] === 'remote' ? 'git@github.com:Org/orbit-core.git' : '4dbbdc826aaaa'),
+    };
+    const push = { pid: 20, ppid: 1, etime: '00:01', command: 'git -C /x/code/Orbit push origin HEAD:dev' };
+    const byEnv = new Pushes({
+      ...base,
+      claudePidsOf: (pids) => new Map(pids.map((p) => [p, 900])),
+      sessionOfClaudePid: (p) => (p === 900 ? 'Nimbus-P0' : null),
+      sessionsIn: () => ['Someone-Else'],
+    });
+    byEnv.tick([push]);
+    expect(byEnv.snapshot().flying[0].session).toBe('Nimbus-P0');
+    const byDir = new Pushes({ ...base, sessionsIn: (dir) => (dir === '/x/code/Orbit' ? ['Vega', 'Vega'] : []) });
+    byDir.tick([push]);
+    expect(byDir.snapshot().flying[0].session).toBe('Vega');
+    const twoHere = new Pushes({ ...base, sessionsIn: () => ['Vega', 'Lyra'] });
+    twoHere.tick([push]);
+    expect(twoHere.snapshot().flying[0].session).toBeNull();
+  });
+
   it('two gate tools running side by side are each listed once, however many ticks they run for', () => {
     const events = [];
     const pushes = new Pushes({

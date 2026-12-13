@@ -1077,6 +1077,16 @@ describe('SessionTracker dev-server owner and pid map', () => {
     expect(h.t.isLive('Mike')).toBe(true);
     expect(h.t.isLive('Nobody')).toBe(false);
   });
+
+  it('names the sessions working in a repo, and not one in a sibling folder that shares its prefix', () => {
+    const h = harness({
+      entries: [entry(100, 'Mike', '/x/code/Orbit/web', 'sid-a'), entry(200, 'Paul', '/x/code/Orbit-mail', 'sid-b')],
+    });
+    h.t.tick();
+    expect(h.t.namesIn('/x/code/Orbit')).toEqual(['Mike']);
+    expect(h.t.namesIn('/x/code/Orbit-mail/')).toEqual(['Paul']);
+    expect(h.t.namesIn('')).toEqual([]);
+  });
 });
 
 describe('TokenWindow', () => {
