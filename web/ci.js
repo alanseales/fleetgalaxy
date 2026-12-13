@@ -8,8 +8,13 @@ import {
   boxHistory,
   cpuRuns,
   diskReading,
+  fleetChip,
   fleetDown,
   isDown,
+  keepLabels,
+  nearestRect,
+  outageLabel,
+  textPx,
   onlineLabel,
   fleetJobs,
   fleetOfRunner,
@@ -177,6 +182,18 @@ function stackTrack(items, minSpan) {
   );
 }
 const MIN_BAR = 0.012; // a bar's CSS minimum width (6px) as a share of the narrowest track (the chart's 820px less the labels)
+const NARROW_PX = 630; // the narrowest a track draws: the chart's 820px less its 190px labels
+const JOB_MIN_PX = 6; // a job line draws at least 3px wide; packed as 6 so two never touch
+const JOB_TOP = 8; // the first job row's top, px, and the pitch between rows (a 4px line, a 2px gap): ci.css agrees
+const JOB_PITCH = 6;
+const RAIL_PITCH = 36; // a push row: the words above a going rail, then the 24px rail and its 18px marker
+const MARK_PX = 14; // how far a rail's marker reaches past its end, with a little air
+/** A track's width as drawn now, in px: how much room a bar has for words. */
+function trackPx() {
+  const c = chartEl();
+  const lbl = Number.parseFloat(getComputedStyle(c).getPropertyValue('--lbl')) || 190;
+  return Math.max(NARROW_PX, c.clientWidth - lbl);
+}
 
 function render() {
   const st = S.state;
@@ -288,52 +305,69 @@ function render() {
     ),
   );
 
-  // the chart
+  // the chart: an axis, then one card per section (test box, shared locks, runner fleets, pushes), then the processor
   const rows = [];
   const hours = [];
   for (let t = Math.ceil(start / 3600_000) * 3600_000; t < end; t += 3600_000) hours.push(t);
+  const tpx = trackPx();
+  const changes = laneCountChanges(S.box, box, now).filter((c) => c.at >= start);
+  // NOW and the lane-count marks share a line above the hours: a mark that would touch another is drawn without words
+  const marks = [
+    { at: now, text: `NOW ${fmtTime(now)}`, cls: 'nowlbl', title: null },
+    ...changes.map((c) => ({ at: c.at, text: `${c.from} → ${c.to} lanes`, cls: 'chglbl', title: `${c.from} → ${c.to} lanes at ${fmtTime(c.at)}` })),
+  ];
+  const keep = keepLabels(marks.map((m) => ({ x: (P(m.at) / 100) * tpx, w: textPx(m.text) })));
   rows.push(
+    h(
+      'div',
+      { class: 'axis', 'aria-hidden': 'true' },
+      h('span'),
+      h(
+        'div',
+        { class: 'hours' },
+        ...hours.map((t) => h('span', { class: 'hr', style: { '--a': `${P(t)}%` } }, fmtHour(t))),
+        ...marks.map((m, i) => h('span', { class: m.cls, title: m.title, style: { '--a': `${P(m.at)}%` } }, keep[i] ? m.text : '')),
+      ),
+    ),
+  );
+  /** The hour lines, the past shading and the NOW line behind one card's lanes; the lane-count lines in the test box's. */
+  const grid = (/** @type {boolean} */ withChanges) =>
     h(
       'div',
       { class: 'overlay', 'aria-hidden': 'true' },
       h('div', { class: 'past', style: { '--a': `${P(now)}%` } }),
       ...hours.map((t) => h('div', { class: 'hr', style: { '--a': `${P(t)}%` } })),
-      // when the number of lanes changed (Zeus, 2026-12-07): a mark across the chart, "2 → 3 lanes"
-      ...laneCountChanges(S.box, box, now)
-        .filter((c) => c.at >= start)
-        .map((c) =>
-          h('div', {
-            class: 'lanes-changed',
-            'data-label': `${c.from} → ${c.to} lanes`,
-            title: `${c.from} → ${c.to} lanes at ${fmtTime(c.at)}`,
-            style: { '--a': `${P(c.at)}%` },
-          }),
-        ),
-      h('div', { class: 'now', 'data-label': `NOW ${fmtTime(now)}`, style: { '--a': `${P(now)}%` } }),
-    ),
+      // when the number of lanes changed (Zeus, 2026-12-07): a line down the test box, "2 → 3 lanes" on the axis
+      ...(withChanges ? changes.map((c) => h('div', { class: 'lanes-changed', style: { '--a': `${P(c.at)}%` } })) : []),
+      h('div', { class: 'now', style: { '--a': `${P(now)}%` } }),
+    );
+  /**
+   * One section's card: a coloured edge and tint, an icon, its title and a line on what it is, then its lanes.
+   * @param {string} kind @param {string} icon @param {string} title @param {string} what @param {any} stat @param {any[]} lanes
+   */
+  const card = (kind, icon, title, what, stat, lanes) =>
     h(
-      'div',
-      { class: 'axis', 'aria-hidden': 'true' },
-      h('span'),
-      h('div', { class: 'hours' }, ...hours.map((t) => h('span', { style: { '--a': `${P(t)}%` } }, fmtHour(t)))),
-    ),
-  );
+      'section',
+      { class: `sec ${kind}`, 'aria-label': title },
+      h(
+        'header',
+        { class: 'sechead', ...(kind === 'test' ? { 'data-cores': '' } : {}) },
+        h('span', { class: 'ico', 'aria-hidden': 'true' }, icon),
+        h('h3', {}, title),
+        h('p', {}, what),
+        stat ? h('span', { class: 'stat' }, stat) : null,
+      ),
+      h('div', { class: 'secbody' }, grid(kind === 'test'), ...lanes),
+    );
 
-  // test box: both lanes, past and planned
-  // the processor beside the lanes (Zeus, 2026-12-07): runner CI and Docker builds load the machine but are not lanes
-  rows.push(
-    h(
-      'div',
-      { class: 'group', 'data-cores': '' },
-      'Test box',
-      cpuNow ? h('span', { class: 'dim', style: { 'text-transform': 'none', 'letter-spacing': '0' } }, ` · processor ${cpuNow.busy.toFixed(1)} of ${cpuNow.cores} cores busy (${cpuNow.pct}%)`) : null,
-    ),
-  );
+  // test box: every lane, past and planned, as chunky blocks in the holder's colour
+  const testLanes = [];
   const hist = boxHistory(S.box, box, now);
   const planned = plan(box, now);
   const inLine = (box.queue?.length ? box.queue : box.next || []).length;
   // one track per lane, however many there are now, plus any lane since removed that still has past bars in view
-  for (const { lane: n, removed } of laneTracks(hist, box)) {
+  const tracks = laneTracks(hist, box);
+  for (const { lane: n, removed } of tracks) {
     const l = removed ? null : (box.lanes || []).find((x) => x.lane === n);
     const sub = removed
       ? 'removed'
@@ -372,10 +406,22 @@ function render() {
       items.push({ from: b.from, to: Math.min(b.to, end), args: ['plan', P(b.from), W(b.from, Math.min(b.to, end)), b.who, title, ownerColour(b.who), null, bar] });
     });
     const track = items.length ? stackTrack(items, minSpan) : h('div', { class: 'track' }, h('span', { class: 'free' }, 'free'));
-    rows.push(lane(`Lane ${n}`, sub, !!l?.waitingSince || l?.stale === 'bad' || !!l?.filesDisagreeSince, track));
+    testLanes.push(lane(`Lane ${n}`, sub, !!l?.waitingSince || l?.stale === 'bad' || !!l?.filesDisagreeSince, track));
   }
+  // the processor beside the lanes (Zeus, 2026-12-07): runner CI and Docker builds load the machine but are not lanes
+  const live = tracks.filter((t) => !t.removed).length;
+  rows.push(
+    card(
+      'test',
+      '🧪',
+      'Test box',
+      `${live} lane${live === 1 ? '' : 's'} on this machine that sessions book to run test suites`,
+      cpuNow ? `${cpuNow.busy.toFixed(1)} / ${cpuNow.cores} cores · ${cpuNow.pct}%` : null,
+      testLanes,
+    ),
+  );
 
-  // shared locks: env lanes held or frozen, and held browser surfaces
+  // shared locks: env lanes held or frozen, and held browser surfaces, as small grey pills
   const locks = [];
   for (const e of st.envs?.lanes || [])
   {
@@ -385,36 +431,31 @@ function render() {
   }
   for (const s of st.surfaces || [])
     if (s.session) locks.push({ label: `Shared browser · ${s.name || s.kind}`, who: s.session, since: s.since || now, frozen: false });
-  if (locks.length) {
-    rows.push(h('div', { class: 'group' }, 'Shared locks'));
-    for (const k of locks) {
-      const from = Math.max(k.since, start);
-      rows.push(
-        lane(
-          k.label,
-          k.who || (k.frozen ? 'frozen' : ''),
-          false,
-          h(
-            'div',
-            { class: 'track' },
-            blk('open', P(from), W(from, now), k.who || 'frozen', `${k.who || 'frozen'} since ${fmtTime(k.since)}`, k.who ? ownerColour(k.who) : '#94a3b8', null, {
-              kind: 'lock',
-              label: k.label,
-              who: k.who,
-              frozen: k.frozen,
-              from: k.since,
-              to: now,
-              open: true,
-              key: `lock|${k.label}`,
-            }),
-          ),
-        ),
-      );
-    }
-  }
+  if (locks.length)
+    rows.push(
+      card(
+        'locks',
+        '🔒',
+        'Shared locks',
+        'one-holder resources: environments and the shared browser',
+        null,
+        locks.map((k) => {
+          const from = Math.max(k.since, start);
+          const text = k.who || 'frozen';
+          const bar = { kind: 'lock', label: k.label, who: k.who, frozen: k.frozen, from: k.since, to: now, open: true, key: `lock|${k.label}` };
+          return lane(
+            k.label,
+            k.who || (k.frozen ? 'frozen' : ''),
+            false,
+            h('div', { class: 'track' }, blk('lock', P(from), W(from, now), h('span', { class: 'pill' }, text), `${text} since ${fmtTime(k.since)}`, null, { '--tw': `${Math.ceil(textPx(text) + 16)}px` }, bar)),
+          );
+        }),
+      ),
+    );
 
-  // runner fleets, one lane per repo: each job a thin bar on its own row; red while offline or queued with none online
-  rows.push(h('div', { class: 'group' }, 'Local CI runner fleets'));
+  // runner fleets, one lane per repo: each job a thin line, packed into rows; under them the fleet's capacity gauge,
+  // red where it was offline or had runs queued with none online
+  const fleetLanes = [];
   const jobs = fleetJobs(S.runner, st.fleet?.runners || [], now);
   const down = fleetDown(S.health, health, now);
   const fleets = new Map(Object.entries(health).map(([repo, hh]) => [hh.fleet, { repo, h: hh }]));
@@ -422,72 +463,85 @@ function render() {
     const f = r.fleet || fleetOfRunner(r.name);
     if (!fleets.has(f)) fleets.set(f, { repo: r.repo || f, h: null });
   }
+  const minJob = (end - start) * (JOB_MIN_PX / NARROW_PX);
   for (const [f, { repo, h: hh }] of fleets) {
-    const red = isDown(hh);
-    const sub = hh
-      ? `${f} · ${onlineLabel(hh)}${hh.busy ? ` · ${hh.busy} busy` : ''}${hh.queued ? ` · ${hh.queued} queued` : ''}`
-      : f;
-    const kids = [];
-    for (const d of down[repo] || []) {
-      if (d.to < start) continue;
+    const spells = (down[repo] || []).filter((d) => d.to >= start);
+    const chip = fleetChip(hh, spells);
+    const sub = [
+      hh ? `${f} · ${onlineLabel(hh)}${hh.queued ? ` · ${hh.queued} queued` : ''} ` : `${f} `,
+      h('span', { class: `chip ${chip.level}` }, chip.text),
+    ];
+    const kids = [h('div', { class: 'gauge', 'aria-hidden': 'true' })];
+    let tagged = false;
+    for (const d of spells) {
       const from = Math.max(d.from, start);
+      const words = outageLabel(d, (W(from, d.to) / 100) * tpx);
+      tagged ||= !!words;
+      const what = d.noRunner ? 'queued with no runner online' : 'runners offline';
       kids.push(
         blk(
-          'down',
+          `down hit${words ? ' tagged' : ''}`,
           P(from),
           W(from, d.to),
-          d.noRunner ? 'queued, no runner' : 'runners offline',
-          `${d.noRunner ? 'queued with no runner online' : 'runners offline'} ${fmtTime(d.from)}–${d.open ? 'now' : fmtTime(d.to)}`,
+          words ? h('span', { class: 'otag' }, words) : '',
+          `${what} ${fmtTime(d.from)}–${d.open ? 'now' : fmtTime(d.to)}`,
           null,
           null,
           { ...d, kind: 'down', repo, key: `down|${repo}|${d.from}` },
         ),
       );
     }
+    // drawn from the axis's start at the earliest; the bar keeps its real start, for its key and its detail panel
     const js = (jobs[f] || []).filter((j) => j.to >= start);
-    const rowsUsed = js.reduce((m, j) => Math.max(m, j.row + 1), 0);
-    for (const j of js) {
-      const from = Math.max(j.from, start);
+    const jr = packRows(js.map((j) => ({ from: Math.max(j.from, start), to: j.to })), minJob);
+    const used = jr.reduce((m, r) => Math.max(m, r + 1), 0);
+    js.forEach((j, i) =>
       kids.push(
         blk(
-          `job${j.open ? ' open' : ''}`,
-          P(from),
-          W(from, j.to),
+          `job hit${j.open ? ' open' : ''}`,
+          P(Math.max(j.from, start)),
+          W(Math.max(j.from, start), j.to),
           '',
           `${j.runner} · ${j.job}${j.branch ? ` · ${j.branch}` : ''} · ${fmtTime(j.from)}–${j.open ? 'now' : fmtTime(j.to)}`,
-          ownerColour(repo),
-          { '--row': j.row },
+          null,
+          { '--row': jr[i] },
           { ...j, kind: 'job', repo, key: `job|${j.runner}|${j.from}` },
         ),
-      );
-    }
-    if (!kids.length) kids.push(h('span', { class: 'free' }, 'idle · no runs in view'));
-    const track = h('div', { class: 'track', style: { 'block-size': `${Math.max(26, rowsUsed * 12 + 4)}px` } }, ...kids);
-    rows.push(lane(repo, sub, red, track));
+      ),
+    );
+    if (kids.length === 1) kids.push(h('span', { class: 'free' }, 'idle · no runs in view'));
+    // job rows from the top, then a strip for the outage words if any, then the gauge along the bottom
+    const ht = Math.max(30, JOB_TOP + used * JOB_PITCH + (tagged ? 18 : 4) + 12);
+    fleetLanes.push(lane(repo, sub, isDown(hh), h('div', { class: 'track fleet', style: { 'block-size': `${ht}px` } }, ...kids)));
   }
+  rows.push(card('ci', '⚙️', 'Local CI runners', "GitHub Actions jobs on this machine's runners · thin line = one job", null, fleetLanes));
 
-  // pushes: one lane per session → dock · branch; turned-back approaches in red
+  // pushes: one lane per session → dock · branch; each push a thin rail ending in its outcome, ● docked or ✕ turned
+  // back; one still going is a dashed rail with what it is at written above it
   const pl = pushLanes(st.pushes, S.push, now).filter((x) => x.pushes.some((p) => p.to >= start));
   if (pl.length) {
-    rows.push(h('div', { class: 'group' }, 'Pushes · ship to dock'));
-    for (const x of pl) {
+    const pad = (end - start) * (MARK_PX / NARROW_PX); // a marker overhangs its rail's end
+    const minRail = (end - start) * (24 / NARROW_PX); // and a rail is at least a 24px target
+    const pushLanesDrawn = pl.map((x) => {
+      const ps = x.pushes.filter((p) => p.to >= start);
       // a push that overlaps another (a still-flying approach beside its turned-back one) gets a row of its own
-      const items = x.pushes
-        .filter((p) => p.to >= start)
-        .map((p) => {
-          const from = Math.max(p.from, start);
-          const cls = p.open ? 'open' : p.outcome === 'docked' ? 'docked' : 'refused';
-          const text = p.open
-            ? `approach ${p.approach}${p.at ? ` · ${p.at}` : ''}`
-            : p.outcome === 'docked'
-              ? `docked ${p.sha}`
-              : `✕ approach ${p.approach}${p.at ? ` · ${p.at}` : ''}`;
-          const title = `approach ${p.approach} · ${p.sha || '?'} · ${fmtTime(p.from)}–${p.open ? 'now' : fmtTime(p.to)}${p.outcome ? ` · ${p.outcome}` : ''}${p.at ? ` at ${p.at}` : ''}`;
-          const bar = { ...p, kind: 'push', who: x.who, dock: x.dock, branch: x.branch, key: `push|${x.who}|${x.dock}|${x.branch}|${p.from}|${p.approach}` };
-          return { from, to: p.to, args: [cls, P(from), W(from, p.to), text, title, p.open ? ownerColour(x.who) : null, null, bar] };
-        });
-      rows.push(lane(x.who, `→ ${x.dock} · ${x.branch}`, false, stackTrack(items, minSpan)));
-    }
+      const pr = packRows(ps.map((p) => ({ from: Math.max(p.from, start), to: p.to + pad })), minRail);
+      const used = pr.reduce((m, r) => Math.max(m, r + 1), 1);
+      const kidsP = ps.map((p, i) => {
+        const a = P(Math.max(p.from, start));
+        const w = W(Math.max(p.from, start), p.to);
+        const outcome = p.open ? 'going' : p.outcome === 'docked' ? 'docked' : 'refused';
+        const title = `approach ${p.approach} · ${p.sha || '?'} · ${fmtTime(p.from)}–${p.open ? 'now' : fmtTime(p.to)}${p.outcome ? ` · ${p.outcome}` : ''}${p.at ? ` at ${p.at}` : ''}`;
+        const bar = { ...p, kind: 'push', who: x.who, dock: x.dock, branch: x.branch, key: `push|${x.who}|${x.dock}|${x.branch}|${p.from}|${p.approach}` };
+        const inner = p.open
+          ? h('span', { class: 'rtag' }, `approach ${p.approach}${p.at ? ` · ${p.at}` : ''}`)
+          : h('span', { class: 'mark', 'aria-hidden': 'true' }, outcome === 'docked' ? '●' : '✕');
+        // the words above a going rail may run past its end, up to the chart's edge
+        return blk(`rail hit ${outcome}`, a, w, inner, title, null, { '--row': pr[i], '--room': `${((100 - a) / Math.max(w, 0.01)) * 100}%` }, bar);
+      });
+      return lane(x.who, `→ ${x.dock} · ${x.branch}`, false, h('div', { class: 'track rails', style: { 'block-size': `${used * RAIL_PITCH + 4}px` } }, ...kidsP));
+    });
+    rows.push(card('push', '🚀', 'Pushes', "each session's ship → dock run · ● docked  ✕ turned back  ┄ still going", null, pushLanesDrawn));
   }
 
   // processor, on the same axis
@@ -517,6 +571,7 @@ function render() {
     h(
       'div',
       { class: 'cpu' },
+      grid(false),
       h(
         'div',
         { class: 'l' },
@@ -657,8 +712,17 @@ function openDetail(/** @type {HTMLElement} */ btn) {
   detail.style.setProperty('--y', `${y}px`);
 }
 chartEl().addEventListener('click', (e) => {
-  const btn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest?.('.blk[data-k]'));
-  if (btn) openDetail(btn);
+  let btn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest?.('.blk[data-k]'));
+  if (!btn) return;
+  // a pointer press where thin bars' 24px hit areas overlap opens the bar drawn nearest it; Enter or Space (detail 0,
+  // no pointer position) opens the focused one
+  const track = btn.closest('.track');
+  if (e.detail && track) {
+    const near = /** @type {HTMLElement[]} */ ([...track.querySelectorAll('.blk[data-k]')]);
+    const i = nearestRect(near.map((b) => b.getBoundingClientRect()), e.clientX, e.clientY);
+    if (i >= 0) btn = near[i];
+  }
+  openDetail(btn);
 });
 // the bar that opened it was likely redrawn while it was open: give focus back to the one drawn now
 detail.addEventListener('close', () => barEl(detailKey)?.focus({ preventScroll: true }));

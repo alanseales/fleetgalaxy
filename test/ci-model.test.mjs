@@ -7,20 +7,25 @@ import {
   cpuRuns,
   DEFAULT_EST_MIN,
   diskReading,
+  fleetChip,
   fleetDown,
   fleetJobs,
   fmtDuration,
   inLineDuring,
   isDown,
+  keepLabels,
   laneCountChanges,
   laneTracks,
+  nearestRect,
   onlineLabel,
+  outageLabel,
   ownerColour,
   packRows,
   pct,
   plan,
   pushLanes,
   queueOf,
+  textPx,
 } from '../web/ci-model.mjs';
 
 // B live, the pure part: blocks on one axis from the watcher's events and state.
@@ -586,5 +591,68 @@ describe('the detail panel behind every bar', () => {
       fmtDuration(min(125)),
       fmtDuration(-5),
     ]).toEqual(['0 min', '59 min', '1 h 0 min', '2 h 5 min', '0 min']);
+  });
+});
+
+describe('the four sections each draw their own shape (owner, 2026-12-13: "they all look alike")', () => {
+  const line = (top) => ({ left: 100, right: 160, top, bottom: top + 4 });
+  it('a press between packed job lines opens the line nearest it, not whichever 24px hit area is on top', () => {
+    const rows = [line(8), line(14), line(20)]; // 6px apart: every hit area overlaps its neighbours
+    expect(nearestRect(rows, 130, 15)).toBe(1); // on the middle line
+    expect(nearestRect(rows, 130, 9)).toBe(0);
+    expect(nearestRect(rows, 130, 23)).toBe(2);
+    expect(nearestRect(rows, 130, 34)).toBe(2); // 10px under the last line: still within reach
+    expect(nearestRect(rows, 90, 15)).toBe(1); // left of the lines, level with the middle one
+    // two jobs on one row with a gap between: the nearer end wins
+    const row = [
+      { left: 0, right: 50, top: 8, bottom: 12 },
+      { left: 70, right: 120, top: 8, bottom: 12 },
+    ];
+    expect(nearestRect(row, 55, 10)).toBe(0);
+    expect(nearestRect(row, 66, 10)).toBe(1);
+  });
+  it('inside two drawn boxes, the later one (painted on top) wins; nothing within reach is -1', () => {
+    const big = { left: 0, right: 200, top: 0, bottom: 24 };
+    expect(nearestRect([big, line(8)], 130, 10)).toBe(1);
+    expect(nearestRect([line(8)], 130, 40)).toBe(-1);
+    expect(nearestRect([], 0, 0)).toBe(-1);
+  });
+  it('an outage on the gauge is labelled only where its red segment holds the words', () => {
+    const spell = { from: NOW - min(240), to: NOW, noRunner: true };
+    expect(outageLabel(spell, 400)).toBe('queued, no runner · 4 h 0 min');
+    expect(outageLabel(spell, textPx('queued, no runner · 4 h 0 min') + 8)).toBe('queued, no runner · 4 h 0 min');
+    expect(outageLabel(spell, textPx('queued, no runner · 4 h 0 min') + 7)).toBeNull();
+    expect(outageLabel({ ...spell, noRunner: false, from: NOW - min(5) }, 400)).toBe('runners offline · 5 min');
+    expect(textPx('abc')).toBeCloseTo(20.4);
+  });
+  it("a fleet's chip: down now, was down in view, or ok", () => {
+    const up = { online: 2, expected: 2, down: false };
+    expect(fleetChip({ ...up, down: true }, [])).toEqual({ text: '● down', level: 'bad' });
+    expect(fleetChip(up, [{ from: 1, to: 2 }])).toEqual({ text: '● was down', level: 'bad' });
+    expect(fleetChip(up, [])).toEqual({ text: '● ok', level: 'ok' });
+    expect(fleetChip(null, [])).toEqual({ text: '● ok', level: 'ok' });
+  });
+  it("axis marks that would touch keep the first one's words and drop the later ones", () => {
+    // NOW at 500 (60px wide), a lane change at 520 (80px) touches it, one at 700 does not
+    expect(
+      keepLabels([
+        { x: 500, w: 60 },
+        { x: 520, w: 80 },
+        { x: 700, w: 80 },
+      ]),
+    ).toEqual([true, false, true]);
+    // within the gap counts as touching; just past it does not
+    expect(
+      keepLabels([
+        { x: 0, w: 20 },
+        { x: 25, w: 20 },
+      ]),
+    ).toEqual([true, false]);
+    expect(
+      keepLabels([
+        { x: 0, w: 20 },
+        { x: 27, w: 20 },
+      ]),
+    ).toEqual([true, true]);
   });
 });

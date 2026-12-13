@@ -289,10 +289,11 @@ describe.skipIf(!chromium)('page renders hostile watcher data as inert text', ()
       cards: [...document.querySelectorAll('#answer .panel')].map((e) => e.textContent),
       lanes: [...document.querySelectorAll('.lane .l')].map((e) => e.textContent),
       guards: document.getElementById('guards').textContent,
-      group: document.querySelector('.group[data-cores]')?.textContent,
+      group: document.querySelector('[data-cores]')?.textContent,
+      sections: [...document.querySelectorAll('#chart section.sec')].map((e) => e.className),
       flight: document.getElementById('flyRows').textContent,
       planned: [...document.querySelectorAll('.blk.plan')].map((e) => e.textContent),
-      red: [...document.querySelectorAll('.blk.down')].map((e) => e.textContent),
+      red: [...document.querySelectorAll('.blk.down')].map((e) => e.getAttribute('aria-label')),
     }));
     expect(r.imgs).toBe(0);
     expect(r.pwned).toBeNull();
@@ -304,12 +305,15 @@ describe.skipIf(!chromium)('page renders hostile watcher data as inert text', ()
     expect(r.cards[3]).toContain('1 repo queued, no runner');
     expect(r.lanes.slice(0, 3)).toEqual(['Lane 1held · 1 in line', `Lane 2held · waiting on: CI ${IMG}`, 'Lane 3free']);
     expect(r.cards[0]).toContain('Lane 3 free');
-    expect(r.lanes).toContain('ledgerlyledger · 0 / 2 online · 1 queued');
-    expect(r.group).toBe('Test box · processor 22.0 of 24 cores busy (92%)');
+    expect(r.lanes).toContain('ledgerlyledger · 0 / 2 online · 1 queued ● down');
+    expect(r.group).toBe(
+      '🧪Test box3 lanes on this machine that sessions book to run test suites22.0 / 24 cores · 92%',
+    );
+    expect(r.sections).toEqual(['sec test', 'sec locks', 'sec ci', 'sec push']);
     expect(r.guards).toContain('Watcher on since');
     expect(r.flight).toContain(`approach 2 · at ${IMG}`);
     expect(r.planned).toEqual(expect.arrayContaining([mal, `Q${IMG}`]));
-    expect(r.red).toEqual(['queued, no runner']);
+    expect(r.red).toEqual([expect.stringMatching(/^queued with no runner online .+–now$/)]);
     // Sam, 2026-12-08: the cards keep one height, so the page never jumps; the timeline eases when it grows
     const cardHeights = () =>
       page.$$eval('#answer .panel', (els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));

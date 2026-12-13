@@ -523,3 +523,66 @@ export function diskReading(d) {
     level: free < DISK_STOP_GB ? 'bad' : free < DISK_WARN_GB ? 'warn' : 'ok',
   };
 }
+
+/**
+ * Which bar a pointer press meant, where thin bars' 24px hit areas overlap (job lines 6px apart, a rail's marker): the
+ * bar whose drawn box is nearest the point, the later one (painted on top) on a tie. -1 when none is within `reach`.
+ * @param {{left: number, right: number, top: number, bottom: number}[]} rects @param {number} x @param {number} y
+ * @param {number} [reach] how far outside its drawn box a bar still counts, in px
+ */
+export function nearestRect(rects, x, y, reach = 12) {
+  let best = -1;
+  let bestD = Infinity;
+  rects.forEach((r, i) => {
+    const dx = Math.max(r.left - x, 0, x - r.right);
+    const dy = Math.max(r.top - y, 0, y - r.bottom);
+    const d = Math.hypot(dx, dy);
+    if (d <= reach && d <= bestD) {
+      best = i;
+      bestD = d;
+    }
+  });
+  return best;
+}
+
+/** Roughly how wide a line of the chart's 11px monospace text draws, in px (an advance of 0.6em, rounded up). */
+export const textPx = (/** @type {string} */ s) => [...String(s)].length * 6.8;
+
+/**
+ * The words on a runner outage on its fleet's gauge, "queued, no runner · 4 h 0 min", or null where the red segment is
+ * too short to hold them (the detail panel still has them).
+ * @param {{from: number, to: number, noRunner: boolean}} spell @param {number} spanPx the segment's drawn width
+ */
+export function outageLabel(spell, spanPx) {
+  const text = `${spell.noRunner ? 'queued, no runner' : 'runners offline'} · ${fmtDuration(spell.to - spell.from)}`;
+  return textPx(text) + 8 <= spanPx ? text : null;
+}
+
+/**
+ * A runner fleet's status chip beside "N / N online": down now, was down at some point in view, or ok.
+ * @param {any} h the fleet's health now @param {any[]} spells its outages in view
+ * @returns {{text: string, level: 'ok' | 'bad'}}
+ */
+export function fleetChip(h, spells) {
+  if (isDown(h)) return { text: '● down', level: 'bad' };
+  if (spells.length) return { text: '● was down', level: 'bad' };
+  return { text: '● ok', level: 'ok' };
+}
+
+/**
+ * Marks along the top of the axis (NOW, "2 → 3 lanes") that would draw over one another: the first keeps its words,
+ * and a later one that would touch a kept one is drawn without them (its title still has them). Items are centred on x.
+ * @param {{x: number, w: number}[]} items in priority order, px @param {number} [gap]
+ * @returns {boolean[]} whether each keeps its label
+ */
+export function keepLabels(items, gap = 6) {
+  /** @type {[number, number][]} */
+  const kept = [];
+  return items.map(({ x, w }) => {
+    const a = x - w / 2;
+    const b = x + w / 2;
+    if (kept.some(([l, r]) => a < r + gap && b > l - gap)) return false;
+    kept.push([a, b]);
+    return true;
+  });
+}

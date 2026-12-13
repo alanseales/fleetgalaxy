@@ -30,10 +30,10 @@
     <div class="chart" id="chart"></div>
   </div>
   <div class="legend">
-    <span><i style="background:#38bdf8"></i>solid: happened</span>
-    <span><i style="background:repeating-linear-gradient(135deg,#a78bfa66 0 4px,#a78bfa22 4px 8px);border:1px dashed #a78bfa"></i>striped: planned, from the estimates</span>
-    <span><i style="background:#ff5c6a"></i>red: turned back, lane free while someone is in line, or no runner online</span>
-    <span><i style="background:#ffb74d"></i>amber: released, waiting for the orchestrator</span>
+    <span><i class="key" style="background:#f5b942"></i>Test box: blocks = a session holding a lane, striped = planned, red hatch = free while someone is in line, amber hatch = released</span>
+    <span><i class="key" style="background:#9aa7bd"></i>Shared locks: grey pill = held or frozen</span>
+    <span><i class="key" style="background:#5b9dff"></i>CI runners: lines = jobs, red = outage</span>
+    <span><i class="key" style="background:#34d399"></i>Pushes: rail + outcome symbol, ● docked, ✕ turned back, dashed = still going</span>
   </div>
 </section>
 

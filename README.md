@@ -38,10 +38,19 @@ watches: everything comes from local files and local commands, and the server an
 **The CI timeline** (`/ci.html`)
 
 - Answer cards first: who holds the test box, who is next, the processor, CI and disk.
-- Then three hours back and one ahead on one axis: a track per test-box lane, runner fleet and push, so a push
-  turned back at lint and retried reads left to right. Bars that overlap in time stack on rows of their own.
-- Click any bar (or Tab to it and press Enter) for everything known about it: who, repo or dock, branch, sha, times,
-  outcome, and for a lane left free, who was in line.
+- Then three hours back and one ahead on one axis, in four cards, each with its own colour, icon, one-line
+  "what is this" and bar shape:
+  - 🧪 **Test box** (amber): a chunky block per session holding a lane, striped when planned, red-hatched while a
+    lane sits free with someone in line. Its header shows the cores busy.
+  - 🔒 **Shared locks** (grey): a small pill per held environment or browser.
+  - ⚙️ **Local CI runners** (blue): each job a thin line, packed into rows; a capacity gauge along the bottom of
+    each fleet turns red where it was down, labelled where there is room. The label says `N / N online` with an
+    ok, down or was-down chip.
+  - 🚀 **Pushes** (green): a thin rail per push ending in ● docked or ✕ turned back; one still going is dashed,
+    with its approach and step above it. A push turned back at lint and retried reads left to right.
+- Bars never overlap: ones that overlap in time take rows of their own.
+- Click any bar, line or marker (or Tab to it and press Enter) for everything known about it: who, repo or dock,
+  branch, sha, times, outcome, and for a lane left free, who was in line. Thin lines keep a 24px target.
 
 Switch views with the buttons or the keys `g` and `t`.
 

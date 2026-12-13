@@ -93,26 +93,26 @@ progress::-moz-progress-bar { background: var(--bar, var(--warn)); border-radius
   .track.stack .blk:not(.job) { inset-block: auto; inset-block-start: calc(2px + var(--row, 0) * 24px); block-size: 22px; }
   .blk.plan { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--oc) 32%, transparent) 0 6px, color-mix(in srgb, var(--oc) 16%, transparent) 6px 12px);
     border: 1px dashed var(--oc); box-shadow: none; color: #fff; }
-  .blk.refused { --oc: var(--alert); }
-  .blk.down { --oc: var(--alert); background: repeating-linear-gradient(135deg, rgba(255,92,106,.32) 0 6px, rgba(255,92,106,.12) 6px 12px); color: #ffd2d6; box-shadow: none; }
   .tick { position: absolute; inset-block: 0; inline-size: 2px; inset-inline-start: var(--a); background: #fff; }
   .free { color: var(--dim); font-size: 12px; padding-inline-start: 6px; }
   .group { padding: 10px 0 2px; color: var(--dim); font-size: 12px; letter-spacing: .18em; text-transform: uppercase; font-weight: 600; }
 
   /* axis, NOW line, hours */
   .axis { display: grid; grid-template-columns: var(--lbl) minmax(0, 1fr); }
-  .axis .hours { position: relative; block-size: 20px; color: var(--dim); font-size: 12px; }
-  .axis .hours span { position: absolute; inset-inline-start: var(--a); translate: -50% 0; white-space: nowrap; }
+  /* two lines: NOW and the lane-count marks on top (ci.js drops a mark's words where they would touch), the hours below */
+  .axis .hours { position: relative; block-size: 36px; color: var(--dim); font-size: 12px; }
+  .axis .hours span { position: absolute; inset-inline-start: var(--a); translate: -50% 0; white-space: nowrap; inset-block-end: 2px; }
+  .axis .hours .nowlbl, .axis .hours .chglbl { inset-block: 0 auto; font-size: 11px; line-height: 14px; }
+  .axis .hours .nowlbl { color: #9fe1ff; letter-spacing: .1em; }
+  .axis .hours .chglbl { color: #c4b5fd; }
   .overlay { position: absolute; inset-block: 0; inset-inline: var(--lbl) 0; pointer-events: none; }
   .overlay .hr { position: absolute; inset-block: 0; inset-inline-start: var(--a); border-inline-start: 1px dotted rgba(120,150,200,.18); }
-  .overlay .now { position: absolute; inset-block: -4px 0; inset-inline-start: var(--a); border-inline-start: 2px solid #38bdf8; box-shadow: 0 0 10px #38bdf8; z-index: 3; }
-  .overlay .lanes-changed { position: absolute; inset-block: -4px 0; inset-inline-start: var(--a); border-inline-start: 1px dashed #c4b5fd; z-index: 2; }
-  .overlay .lanes-changed::before { content: attr(data-label); position: absolute; inset-block-start: -18px; translate: -50% 0; color: #c4b5fd; font-size: 11px; white-space: nowrap; }
-  .overlay .now::before { content: attr(data-label); position: absolute; inset-block-start: -18px; translate: -50% 0; color: #9fe1ff; font-size: 11px; letter-spacing: .1em; white-space: nowrap; }
+  .overlay .now { position: absolute; inset-block: 0; inset-inline-start: var(--a); border-inline-start: 2px solid #38bdf8; box-shadow: 0 0 10px #38bdf8; z-index: 3; }
+  .overlay .lanes-changed { position: absolute; inset-block: 0; inset-inline-start: var(--a); border-inline-start: 1px dashed #c4b5fd; z-index: 2; }
   .past { position: absolute; inset-block: 0; inset-inline-start: 0; inline-size: var(--a); background: rgba(255,255,255,.015); }
 
   /* processor graph on the same axis */
-  .cpu { display: grid; grid-template-columns: var(--lbl) minmax(0, 1fr); margin-top: 6px; }
+  .cpu { position: relative; display: grid; grid-template-columns: var(--lbl) minmax(0, 1fr); margin-top: 6px; }
   .cpu .l { position: sticky; inset-inline-start: 0; z-index: 2; background: #070b16; padding-inline-end: 10px; }
   .cpu .l b { font-size: 20px; } .cpu .l .p { color: #9fe1ff; }
   .plot { position: relative; block-size: 150px; border-block: 1px solid var(--line); }
@@ -125,9 +125,7 @@ progress::-moz-progress-bar { background: var(--bar, var(--warn)); border-radius
   /* live additions */
   .blk.wait { --oc: var(--alert); background: repeating-linear-gradient(135deg, rgba(255,92,106,.45) 0 6px, rgba(255,92,106,.2) 6px 12px); color: #ffd2d6; box-shadow: 0 0 10px rgba(255,92,106,.5); }
   .blk.rel { --oc: var(--warn); background: repeating-linear-gradient(135deg, rgba(255,183,77,.35) 0 6px, rgba(255,183,77,.12) 6px 12px); color: #ffe3b8; box-shadow: none; }
-  .blk.docked { --oc: var(--ok); }
   .blk.open { border-inline-end: 2px solid #fff; }
-  .blk.job { inset-block: auto; block-size: 10px; padding: 0; font-size: 0; inset-block-start: calc(2px + var(--row) * 12px); }
   .lane .l.bad { color: #ffb3ba; }
   .lane .l .who { font-weight: 600; }
   .answer .warn .v, .answer .warn { color: #ffb74d; }
@@ -198,3 +196,65 @@ dialog.detail form { margin-block-start: 12px; text-align: end; }
 dialog.detail button { font: inherit; font-size: 12px; color: var(--fg); background: rgba(255,255,255,.06); border: 1px solid var(--line);
   border-radius: 6px; padding: 4px 12px; cursor: pointer; }
 dialog.detail button:focus-visible { outline: 2px solid #38bdf8; outline-offset: 2px; }
+
+/* The four sections, each a card of its own (owner, 2026-12-13: they all looked alike): a coloured edge, a tint, an icon,
+   its title in its colour and a line on what it is, and a bar shape of its own. Tints mix in oklab, toward transparent;
+   the edge is a real border, so it stays in forced colours. */
+.sec { --c: var(--fg); position: relative; margin-block: 0 14px; border-radius: 10px; overflow: clip;
+  border: 1px solid color-mix(in oklab, var(--c) 30%, transparent); border-inline-start: 5px solid var(--c);
+  background: linear-gradient(90deg, color-mix(in oklab, var(--c) 10%, transparent), color-mix(in oklab, var(--c) 3%, transparent) 40%);
+  --lblbg: color-mix(in oklab, var(--c) 9%, #070b16); }
+.sec.test { --c: #f5b942; } .sec.locks { --c: #9aa7bd; } .sec.ci { --c: #5b9dff; } .sec.push { --c: #34d399; }
+.sechead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 8px 14px 7px 14px;
+  border-block-end: 1px solid color-mix(in oklab, var(--c) 25%, transparent); }
+.sechead .ico { font-size: 15px; }
+.sechead h3 { margin: 0; font-size: 12px; letter-spacing: .18em; text-transform: uppercase; font-weight: 700; color: var(--c); }
+.sechead p { margin: 0; color: var(--dim); font-size: 12px; }
+.sechead .stat { margin-inline-start: auto; color: var(--fg); font-size: 13px; }
+.secbody { position: relative; }
+.sec .lane:last-child { border-block-end: 0; }
+.sec .lane .l { background: var(--lblbg); padding-inline-start: 9px; }
+/* the axis and the processor sit inside the same 5px edge and 1px border as the cards, so every track lines up */
+.axis, .cpu { margin-inline: 5px 1px; }
+
+/* a thin bar's target is at least 24 x 24 px without drawing it any bigger: an invisible box centred on it */
+.blk.hit { overflow: visible; }
+.blk.hit::after { content: ""; position: absolute; inset-block: min(0px, calc((100% - 24px) / 2)); inset-inline: min(0px, calc((100% - 24px) / 2)); }
+
+/* shared locks: small grey pills on a 24px target */
+/* a pill is as wide as its words at least: nothing else shares a lock's track, and it starts at most at NOW */
+.blk.lock { inset-block: 1px; inline-size: max(var(--w), var(--tw, 24px), 24px); padding: 0; background: none; box-shadow: none; display: flex; align-items: center; }
+.blk.lock .pill { display: block; inline-size: 100%; block-size: 18px; line-height: 18px; padding-inline: 7px; border-radius: 9px;
+  background: #5b6478; color: #fff; font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+
+/* runner fleets: each job a 4px line on rows 6px apart (ci.js: JOB_TOP, JOB_PITCH); the fleet's capacity gauge along the
+   bottom, red where it was down, with the words above the red where they fit */
+.track.fleet .free { position: absolute; inset-block-start: 4px; }
+.gauge { position: absolute; inset-inline: 0; inset-block-end: 6px; block-size: 6px; border-radius: 3px; background: color-mix(in oklab, var(--c) 14%, transparent); }
+.blk.job { inset-block: auto; inset-block-start: calc(8px + var(--row) * 6px); block-size: 4px; inline-size: max(var(--w), 3px);
+  padding: 0; font-size: 0; border-radius: 2px; background: var(--c); box-shadow: none; }
+.blk.job.open { border-inline-end: 0; background: color-mix(in oklab, var(--c) 70%, #fff); }
+.blk.down { inset-block: auto 6px; block-size: 6px; padding: 0; background: none; box-shadow: none; color: var(--alert); }
+.blk.down::before { content: ""; position: absolute; inset-inline: 0; inset-block-end: 0; block-size: 6px; border-radius: 3px; background: var(--alert); }
+.blk.down.tagged { block-size: 22px; }
+.blk.down .otag { position: absolute; inset-block-start: 0; inset-inline-start: 0; font-size: 11px; line-height: 13px; font-weight: 400; white-space: nowrap; }
+.chip { display: inline-block; padding: 0 5px; border-radius: 4px; font-size: 11px; white-space: nowrap; }
+.chip.ok { background: rgba(52,211,153,.15); color: var(--ok); }
+.chip.bad { background: rgba(255,92,106,.15); color: #ff8a94; }
+
+/* pushes: a thin rail per push on a 24px target, its outcome a round marker at its end; still going, a dashed rail
+   with what it is at written above it. Rows 36px apart (ci.js: RAIL_PITCH). */
+.blk.rail { inset-block: auto; inset-block-start: calc(14px + var(--row) * 36px); block-size: 24px; inline-size: max(var(--w), 2px);
+  padding: 0; background: none; box-shadow: none; color: var(--dim); }
+.blk.rail::before { content: ""; position: absolute; inset-inline: 0; inset-block-start: 10px; block-size: 3px; border-radius: 2px;
+  background: color-mix(in oklab, var(--c) 55%, transparent); }
+.blk.rail.going::before { background: repeating-linear-gradient(90deg, var(--c) 0 6px, transparent 6px 10px); }
+.blk.rail .mark { position: absolute; inset-inline-end: -9px; inset-block-start: 3px; inline-size: 18px; block-size: 18px; border-radius: 50%;
+  display: grid; place-items: center; font-size: 11px; line-height: 1; font-weight: 700; }
+.blk.rail.docked .mark { background: var(--ok); color: #06231a; font-size: 9px; }
+.blk.rail.refused .mark { background: var(--alert); color: #2b070c; }
+.blk.rail .rtag { position: absolute; inset-block-end: 100%; inset-inline-start: 0; max-inline-size: var(--room, none);
+  font-size: 11px; line-height: 12px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* the legend: what each section's shape means */
+.legend .key { display: inline-block; inline-size: 12px; block-size: 12px; border-radius: 3px; }
