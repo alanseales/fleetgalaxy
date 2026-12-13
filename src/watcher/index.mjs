@@ -191,8 +191,11 @@ export class Watcher {
   }
 }
 
-/** Who's relaying alerts to Zeus: the FleetGalaxy session's relay writes {since, beat} every 30 s. Off after 90 s. */
-export const RELAY_STALE_MS = 90_000;
+/**
+ * Who's relaying alerts to Zeus: the FleetGalaxy session's relay writes {since, beat} every 30 s. Off after 120 s: Zeus
+ * re-arms the relay every 30 minutes with a gap of up to about a minute, which must not read as off.
+ */
+export const RELAY_STALE_MS = 120_000;
 /** @param {string} file @param {number} now */
 export function relayState(file, now) {
   try {

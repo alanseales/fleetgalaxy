@@ -1,4 +1,5 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -325,6 +326,52 @@ describe('relay: who is telling Zeus', () => {
     expect(relayState(f, T0)).toEqual({ on: true, since: iso(T0 - 3600_000) });
     expect(relayState(f, T0 + RELAY_STALE_MS)).toEqual({ on: false, since: iso(T0 - 30_000) });
     rmSync(dir, { recursive: true });
+  });
+
+  it('rides out a re-arm: still on 120 s after the last beat, off a moment later (Zeus, 2026-12-13)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fg-relay-'));
+    const f = join(dir, 'relay.json');
+    writeFileSync(f, JSON.stringify({ since: iso(T0 - 3600_000), beat: iso(T0) }));
+    expect(RELAY_STALE_MS).toBe(120_000);
+    expect(relayState(f, T0 + 60_000)).toEqual({ on: true, since: iso(T0 - 3600_000) }); // Zeus's ~1 min gap
+    expect(relayState(f, T0 + 120_000)).toEqual({ on: true, since: iso(T0 - 3600_000) });
+    expect(relayState(f, T0 + 120_001)).toEqual({ on: false, since: iso(T0) });
+    rmSync(dir, { recursive: true });
+  });
+
+  /** Run scripts/relay.sh in a scratch tree with this data/relay.json, until it writes its first beat; the file after. */
+  async function relayOnce(/** @type {string | null} */ before) {
+    const root = mkdtempSync(join(tmpdir(), 'fg-relaysh-'));
+    mkdirSync(join(root, 'scripts'));
+    mkdirSync(join(root, 'data'));
+    copyFileSync(new URL('../scripts/relay.sh', import.meta.url), join(root, 'scripts/relay.sh'));
+    const f = join(root, 'data/relay.json');
+    if (before !== null) writeFileSync(f, before);
+    const kid = spawn('sh', [join(root, 'scripts/relay.sh')], { detached: true, stdio: 'ignore' });
+    try {
+      for (let i = 0; i < 100; i++) {
+        if (existsSync(f) && readFileSync(f, 'utf8') !== before) return JSON.parse(readFileSync(f, 'utf8'));
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      throw new Error('relay.sh wrote no beat in 5 s');
+    } finally {
+      process.kill(-(/** @type {number} */ (kid.pid)), 'SIGTERM'); // the script, its beat loop and its tail
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+  const stamp = (/** @type {number} */ t) => iso(Math.floor(t / 1000) * 1000).replace('.000Z', 'Z');
+
+  it('relay.sh keeps the old "since" when the last beat is under 120 s old, and starts afresh otherwise', async () => {
+    const t0 = Date.now();
+    const since = stamp(t0 - 6 * 3600_000);
+    expect((await relayOnce(JSON.stringify({ since, beat: stamp(t0 - 60_000) }))).since).toBe(since);
+    const fresh = await relayOnce(JSON.stringify({ since, beat: stamp(t0 - 200_000) }));
+    expect(Date.parse(fresh.since)).toBeGreaterThanOrEqual(Math.floor(t0 / 1000) * 1000);
+    const none = await relayOnce(null);
+    expect(Date.parse(none.since)).toBeGreaterThanOrEqual(Math.floor(t0 / 1000) * 1000);
+    // a file that is not what relay.sh writes is never copied into the new one
+    const junk = await relayOnce('{"since":"x\\" ; rm -rf /","beat":"' + stamp(t0) + '"}');
+    expect(Date.parse(junk.since)).toBeGreaterThanOrEqual(Math.floor(t0 / 1000) * 1000);
   });
 });
 

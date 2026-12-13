@@ -289,7 +289,8 @@ describe.skipIf(!chromium)('page renders hostile watcher data as inert text', ()
       cards: [...document.querySelectorAll('#answer .panel')].map((e) => e.textContent),
       lanes: [...document.querySelectorAll('.lane .l')].map((e) => e.textContent),
       guards: document.getElementById('guards').textContent,
-      group: document.querySelector('[data-cores]')?.textContent,
+      group: document.querySelector('.sec.cpu .sechead')?.textContent,
+      testHead: document.querySelector('.sec.test .sechead')?.textContent,
       sections: [...document.querySelectorAll('#chart section.sec')].map((e) => e.className),
       flight: document.getElementById('flyRows').textContent,
       planned: [...document.querySelectorAll('.blk.plan')].map((e) => e.textContent),
@@ -306,10 +307,12 @@ describe.skipIf(!chromium)('page renders hostile watcher data as inert text', ()
     expect(r.lanes.slice(0, 3)).toEqual(['Lane 1held · 1 in line', `Lane 2held · waiting on: CI ${IMG}`, 'Lane 3free']);
     expect(r.cards[0]).toContain('Lane 3 free');
     expect(r.lanes).toContain('ledgerlyledger · 0 / 2 online · 1 queued ● down');
+    // Alan, 2026-12-13: the processor is its own card, first; the test box header no longer carries the cores
     expect(r.group).toBe(
-      '🧪Test box3 lanes on this machine that sessions book to run test suites22.0 / 24 cores · 92%',
+      '⠿🖥️Processorcores busy on this machine: test suites, runner jobs and builds all share them22.0 of 24 cores busy (92%)↑↓',
     );
-    expect(r.sections).toEqual(['sec test', 'sec locks', 'sec ci', 'sec push']);
+    expect(r.testHead).toBe('⠿🧪Test box3 lanes on this machine that sessions book to run test suites↑↓');
+    expect(r.sections).toEqual(['sec cpu', 'sec test', 'sec locks', 'sec ci', 'sec push']);
     expect(r.guards).toContain('Watcher on since');
     expect(r.flight).toContain(`approach 2 · at ${IMG}`);
     expect(r.planned).toEqual(expect.arrayContaining([mal, `Q${IMG}`]));
@@ -377,6 +380,53 @@ describe.skipIf(!chromium)('page renders hostile watcher data as inert text', ()
     );
     expect(disagree[0].label).toBe('Lane 3held? the lock files disagree');
     expect(disagree[0].red).toBe('l bad');
+    // Alan, 2026-12-13: a card collapses to its header and a one-line state, by keyboard; the cards reorder by the
+    // handle's arrow keys, the up / down buttons and a drag; order and collapse survive a reload
+    const order = () => page.$$eval('#chart > section.sec', (els) => els.map((e) => e.dataset.card));
+    const head = (kind) =>
+      page.$eval(`.sec.${kind}`, (e) => ({
+        expanded: e.querySelector('.disc').getAttribute('aria-expanded'),
+        hidden: e.querySelector('.secbody').hidden,
+        sum: e.querySelector('.sum')?.textContent ?? null,
+      }));
+    await page.focus('.sec.test .disc');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(200);
+    expect(await head('test')).toEqual({ expanded: 'false', hidden: true, sum: '3 held · 1 in line' });
+    await page.waitForTimeout(1200); // a redraw later the button keeps the focus
+    expect(await page.evaluate(() => document.activeElement?.dataset.k)).toBe('card|test|disc');
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(200);
+    expect(await head('test')).toEqual({ expanded: 'true', hidden: false, sum: null });
+    await page.keyboard.press('Enter'); // and closed again, for the reload
+    await page.focus('.sec.test .grip');
+    await page.keyboard.press('ArrowUp');
+    await page.waitForTimeout(700);
+    expect(await order()).toEqual(['test', 'cpu', 'locks', 'ci', 'push']);
+    expect(await page.evaluate(() => document.activeElement?.dataset.k)).toBe('card|test|grip');
+    expect(await page.textContent('#cardsSay')).toBe('Test box moved to place 1 of 5');
+    expect(await page.getAttribute('.sec.test .mv[data-step="-1"]', 'aria-disabled')).toBe('true');
+    await page.keyboard.press('ArrowUp'); // already first: nothing moves
+    await page.click('.sec.cpu .mv[data-step="1"]');
+    await page.waitForTimeout(400);
+    expect(await order()).toEqual(['test', 'locks', 'cpu', 'ci', 'push']);
+    await page.setViewportSize({ width: 1400, height: 1800 }); // both ends of the drag on screen
+    const grip = await page.locator('.sec.push .grip').boundingBox();
+    const top = await page.locator('.sec.test').boundingBox();
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(grip.x + grip.width / 2, top.y + 10, { steps: 8 });
+    expect(await page.evaluate(() => 'drop' in document.getElementById('chart').dataset)).toBe(true);
+    await page.mouse.up();
+    await page.waitForTimeout(400);
+    expect(await order()).toEqual(['push', 'test', 'locks', 'cpu', 'ci']);
+    expect(await page.evaluate(() => 'drop' in document.getElementById('chart').dataset)).toBe(false);
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForFunction(() => document.querySelectorAll('#chart > section.sec').length === 5, null, {
+      timeout: 10_000,
+    });
+    expect(await order()).toEqual(['push', 'test', 'locks', 'cpu', 'ci']);
+    expect((await head('test')).expanded).toBe('false');
     expect(errors).toEqual([]);
     const res = await page.request.get(`${base}/ci.html`);
     expect(res.headers()['content-security-policy']).toMatch(/script-src 'self';/);

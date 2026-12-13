@@ -38,16 +38,21 @@ watches: everything comes from local files and local commands, and the server an
 **The CI timeline** (`/ci.html`)
 
 - Answer cards first: who holds the test box, who is next, the processor, CI and disk.
-- Then three hours back and one ahead on one axis, in four cards, each with its own colour, icon, one-line
+- Then three hours back and one ahead on one axis, in five cards, each with its own colour, icon, one-line
   "what is this" and bar shape:
+  - 🖥️ **Processor** (violet): `N of 24 cores busy (P%)` in its header and the cores busy over time.
   - 🧪 **Test box** (amber): a chunky block per session holding a lane, striped when planned, red-hatched while a
-    lane sits free with someone in line. Its header shows the cores busy.
+    lane sits free with someone in line.
   - 🔒 **Shared locks** (grey): a small pill per held environment or browser.
   - ⚙️ **Local CI runners** (blue): each job a thin line, packed into rows; a capacity gauge along the bottom of
     each fleet turns red where it was down, labelled where there is room. The label says `N / N online` with an
     ok, down or was-down chip.
   - 🚀 **Pushes** (green): a thin rail per push ending in ● docked or ✕ turned back; one still going is dashed,
     with its approach and step above it. A push turned back at lint and retried reads left to right.
+- Click a card's title (or Tab to it and press Enter) to collapse it to its header and a one-line state, such as
+  `2 held · 1 free · 1 in line`, `4 fleets · all online` or `63% busy`.
+- Drag a card by its ⠿ handle to reorder the cards, or focus the handle and press ↑ ↓, or use its ↑ ↓ buttons. The
+  order and which cards are collapsed are kept in this browser.
 - Bars never overlap: ones that overlap in time take rows of their own.
 - Click any bar, line or marker (or Tab to it and press Enter) for everything known about it: who, repo or dock,
   branch, sha, times, outcome, and for a lane left free, who was in line. Thin lines keep a 24px target.
@@ -166,7 +171,9 @@ session can keep:
   `usage pacing: … action: down` drive the queue, freezes, browser locks and the throttled / parked states.
 - **Alerts** (`src/watcher/alerts.mjs`) go to `data/alerts.jsonl`; `scripts/relay.sh` prints each new one, so an
   orchestrator can run it under Claude Code's Monitor tool and hear about a stale lane, an overrun or a queue with no
-  runner.
+  runner. It writes `data/relay.json` every 30 s, and the CI page's guards say "Watcher on since …" or "Watcher off
+  since …" (with the date when it is not today). It counts as off 120 s after the last beat, and a restart within
+  120 s keeps the old "since", so re-arming the relay does not read as an outage.
 
 None of these are needed: without them the galaxy, messages, needs-input alerts and surfaces all still work.
 

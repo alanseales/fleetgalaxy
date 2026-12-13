@@ -75,7 +75,7 @@ progress::-moz-progress-bar { background: var(--bar, var(--warn)); border-radius
 
   /* the time chart: one horizontal axis, 7:30 PM to 11:30 PM (240 min); every block is placed by --a (start %) and --w (width %) */
   .scroll { overflow-x: auto; overscroll-behavior-x: contain; }
-  .chart { --lbl: 190px; min-inline-size: 820px; position: relative; }
+  .chart { --lbl: 190px; min-inline-size: 820px; position: relative; display: flow-root; } /* the last card's margin stays inside, so growSmoothly measures true growth */
   @media (width < 600px) { .chart { --lbl: 132px; } .lane .l small { font-size: 11px; } }
   .lane { display: grid; grid-template-columns: var(--lbl) minmax(0, 1fr); align-items: center; min-block-size: 34px; border-block-end: 1px solid var(--line); }
   .lane .l { position: sticky; inset-inline-start: 0; z-index: 2; background: #070b16; padding: 6px 10px 6px 0; line-height: 1.25; }
@@ -112,9 +112,9 @@ progress::-moz-progress-bar { background: var(--bar, var(--warn)); border-radius
   .past { position: absolute; inset-block: 0; inset-inline-start: 0; inline-size: var(--a); background: rgba(255,255,255,.015); }
 
   /* processor graph on the same axis */
-  .cpu { position: relative; display: grid; grid-template-columns: var(--lbl) minmax(0, 1fr); margin-top: 6px; }
-  .cpu .l { position: sticky; inset-inline-start: 0; z-index: 2; background: #070b16; padding-inline-end: 10px; }
-  .cpu .l b { font-size: 20px; } .cpu .l .p { color: #9fe1ff; }
+  .cpuplot { position: relative; display: grid; grid-template-columns: var(--lbl) minmax(0, 1fr); margin-top: 6px; }
+  .cpuplot .l { position: sticky; inset-inline-start: 0; z-index: 2; background: #070b16; padding-inline-end: 10px; }
+  .cpuplot .l b { font-size: 20px; } .cpuplot .l .p { color: #9fe1ff; }
   .plot { position: relative; block-size: 150px; border-block: 1px solid var(--line); }
   .plot svg { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; }
   .ylab { position: absolute; inset-inline-end: 4px; translate: 0 -50%; font-size: 11px; color: var(--dim); background: #070b16; padding: 0 3px; }
@@ -204,8 +204,8 @@ dialog.detail button:focus-visible { outline: 2px solid #38bdf8; outline-offset:
   border: 1px solid color-mix(in oklab, var(--c) 30%, transparent); border-inline-start: 5px solid var(--c);
   background: linear-gradient(90deg, color-mix(in oklab, var(--c) 10%, transparent), color-mix(in oklab, var(--c) 3%, transparent) 40%);
   --lblbg: color-mix(in oklab, var(--c) 9%, #070b16); }
-.sec.test { --c: #f5b942; } .sec.locks { --c: #9aa7bd; } .sec.ci { --c: #5b9dff; } .sec.push { --c: #34d399; }
-.sechead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 8px 14px 7px 14px;
+.sec.cpu { --c: #a78bfa; } .sec.test { --c: #f5b942; } .sec.locks { --c: #9aa7bd; } .sec.ci { --c: #5b9dff; } .sec.push { --c: #34d399; }
+.sechead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 5px 8px 5px 6px;
   border-block-end: 1px solid color-mix(in oklab, var(--c) 25%, transparent); }
 .sechead .ico { font-size: 15px; }
 .sechead h3 { margin: 0; font-size: 12px; letter-spacing: .18em; text-transform: uppercase; font-weight: 700; color: var(--c); }
@@ -215,7 +215,9 @@ dialog.detail button:focus-visible { outline: 2px solid #38bdf8; outline-offset:
 .sec .lane:last-child { border-block-end: 0; }
 .sec .lane .l { background: var(--lblbg); padding-inline-start: 9px; }
 /* the axis and the processor sit inside the same 5px edge and 1px border as the cards, so every track lines up */
-.axis, .cpu { margin-inline: 5px 1px; }
+.axis { margin-inline: 5px 1px; }
+.sec .cpuplot { margin-top: 0; }
+.sec .cpuplot .l { background: var(--lblbg); padding-inline-start: 9px; }
 
 /* a thin bar's target is at least 24 x 24 px without drawing it any bigger: an invisible box centred on it */
 .blk.hit { overflow: visible; }
@@ -258,3 +260,29 @@ dialog.detail button:focus-visible { outline: 2px solid #38bdf8; outline-offset:
 
 /* the legend: what each section's shape means */
 .legend .key { display: inline-block; inline-size: 12px; block-size: 12px; border-radius: 3px; }
+
+/* the card headers (Alan, 2026-12-13): a real disclosure button on the title (aria-expanded), a drag handle, and up and
+   down buttons for the keyboard. Every control is a 24px target at least. */
+.sechead button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer;
+  min-inline-size: 24px; min-block-size: 24px; border-radius: 5px; }
+.sechead button:focus-visible { outline: 2px solid #38bdf8; outline-offset: 1px; }
+.sechead button:is(:hover, :focus-visible) { background: color-mix(in oklab, var(--c) 18%, transparent); }
+.sechead .disc { display: inline-flex; align-items: center; gap: 8px; padding-inline: 4px 6px; color: var(--c); letter-spacing: inherit;
+  text-transform: inherit; font-weight: inherit; }
+.sechead .disc::before { content: "▾"; color: var(--dim); font-size: 11px; inline-size: 1em; text-align: center; }
+.sechead .disc[aria-expanded='false']::before { rotate: -90deg; }
+@media (prefers-reduced-motion: no-preference) { .sechead .disc::before { transition: rotate .2s; } }
+.sechead .sum { color: var(--fg); font-size: 12px; }
+.sechead .grip { color: var(--dim); font-size: 15px; line-height: 1; cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
+.sechead .moves { display: inline-flex; gap: 2px; margin-inline-start: auto; }
+.sechead .stat + .moves { margin-inline-start: 0; }
+.sechead .mv { color: var(--dim); font-size: 13px; }
+.sechead .mv[aria-disabled='true'] { opacity: .3; cursor: default; background: none; }
+.sec.closed .sechead { border-block-end: 0; }
+:root.card-dragging, :root.card-dragging * { cursor: grabbing !important; }
+.sec.lifted { z-index: 5; scale: 1.01; pointer-events: none; box-shadow: 0 14px 34px rgba(0,0,0,.55); overflow: visible; }
+/* where a dragged card will land: a line in the gap, drawn by the chart itself (ci.js sets the place) */
+#chart[data-drop]::after { content: ""; position: fixed; inset-inline-start: var(--drop-x); inset-block-start: var(--drop-y); inline-size: var(--drop-w);
+  block-size: 3px; translate: 0 -50%; border-radius: 2px; background: var(--drop-marker-color, #38bdf8); pointer-events: none; z-index: 10; }
+@media (forced-colors: active) { #chart[data-drop]::after { background: Highlight; } }
+.vh { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

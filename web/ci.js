@@ -6,6 +6,15 @@ import {
   barDetail,
   BEFORE_MS,
   boxHistory,
+  CARD_IDS,
+  ciSummary,
+  cpuSummary,
+  dropCard,
+  lockSummary,
+  moveCard,
+  pushSummary,
+  readCardPrefs,
+  testSummary,
   cpuRuns,
   diskReading,
   fleetChip,
@@ -67,6 +76,27 @@ const S = {
   live: false,
 };
 window.__ci = Object.assign(S, { growSmoothly }); // for the e2e test
+
+// The cards' order and which are collapsed, kept in this browser (Alan, 2026-12-13). Storage may be off: then they
+// last as long as the page.
+const PREFS_KEY = 'fleetgalaxy.ci.cards';
+const prefs = readCardPrefs((() => {
+  try {
+    return localStorage.getItem(PREFS_KEY);
+  } catch {
+    return null;
+  }
+})(), CARD_IDS);
+function savePrefs() {
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    /* storage off: the order holds until the page reloads */
+  }
+}
+/** @type {{kind: string, pointerId: number, y0: number, card: HTMLElement, before: string | null | undefined} | null} */
+let drag = null;
+let quietUntil = 0; // the redraw holds off until a moved card has glided into place
 
 async function refreshState() {
   try {
@@ -216,7 +246,7 @@ function render() {
   document.getElementById('clock').textContent =
     `${new Date(now).toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short', timeZone: TZ })} · ${fmtTime(now)} ${zoneName(now)} · showing ${fmtTime(start)} to ${fmtTime(end)}`;
 
-  const ans = answers({ box, health, cpu: cpuNow, relay: st.relay, now, fmtTime, orchestrator: ORCH });
+  const ans = answers({ box, health, cpu: cpuNow, relay: st.relay, now, fmtTime, orchestrator: ORCH, timeZone: TZ });
   document.getElementById('guards').replaceChildren(
     ...ans.guards.map((g) => h('span', { class: `g${g.level === 'ok' ? '' : ` ${g.level}`}` }, g.text)),
   );
@@ -342,23 +372,49 @@ function render() {
       h('div', { class: 'now', style: { '--a': `${P(now)}%` } }),
     );
   /**
-   * One section's card: a coloured edge and tint, an icon, its title and a line on what it is, then its lanes.
-   * @param {string} kind @param {string} icon @param {string} title @param {string} what @param {any} stat @param {any[]} lanes
+   * One section's card: a coloured edge and tint, a drag handle, a disclosure button with its icon and title, a line
+   * on what it is (its one-line state instead while collapsed), and up / down buttons. Built once all are known, in
+   * the saved order, so the first and last can say they cannot go further.
+   * @type {Map<string, {icon: string, title: string, what: string, stat: any, summary: string, body: any[]}>}
    */
-  const card = (kind, icon, title, what, stat, lanes) =>
-    h(
+  const defs = new Map();
+  /** @param {string} kind @param {number} i @param {number} n */
+  const card = (kind, i, n) => {
+    const { icon, title, what, stat, summary, body } = /** @type {any} */ (defs.get(kind));
+    const closed = prefs.collapsed.includes(kind);
+    return h(
       'section',
-      { class: `sec ${kind}`, 'aria-label': title },
+      { class: `sec ${kind}${closed ? ' closed' : ''}`, 'data-card': kind, 'aria-labelledby': `sec-${kind}` },
       h(
         'header',
-        { class: 'sechead', ...(kind === 'test' ? { 'data-cores': '' } : {}) },
-        h('span', { class: 'ico', 'aria-hidden': 'true' }, icon),
-        h('h3', {}, title),
-        h('p', {}, what),
-        stat ? h('span', { class: 'stat' }, stat) : null,
+        { class: 'sechead' },
+        h(
+          'button',
+          { type: 'button', class: 'grip', 'data-k': `card|${kind}|grip`, 'aria-label': `Reorder ${title}: drag, or press the up and down arrow keys`, title: 'Drag to move, or press ↑ ↓' },
+          '⠿',
+        ),
+        h(
+          'h3',
+          { id: `sec-${kind}` },
+          h(
+            'button',
+            { type: 'button', class: 'disc', 'data-k': `card|${kind}|disc`, 'aria-expanded': String(!closed), 'aria-controls': `body-${kind}` },
+            h('span', { class: 'ico', 'aria-hidden': 'true' }, icon),
+            h('span', { class: 'ttl' }, title),
+          ),
+        ),
+        closed ? h('span', { class: 'sum' }, summary) : h('p', {}, what),
+        !closed && stat ? h('span', { class: 'stat' }, stat) : null,
+        h(
+          'span',
+          { class: 'moves' },
+          h('button', { type: 'button', class: 'mv', 'data-k': `card|${kind}|up`, 'data-step': '-1', 'aria-label': `Move ${title} up`, 'aria-disabled': i === 0 ? 'true' : null }, '↑'),
+          h('button', { type: 'button', class: 'mv', 'data-k': `card|${kind}|down`, 'data-step': '1', 'aria-label': `Move ${title} down`, 'aria-disabled': i === n - 1 ? 'true' : null }, '↓'),
+        ),
       ),
-      h('div', { class: 'secbody' }, grid(kind === 'test'), ...lanes),
+      h('div', { class: 'secbody', id: `body-${kind}`, hidden: closed ? '' : null }, grid(kind === 'test'), ...body),
     );
+  };
 
   // test box: every lane, past and planned, as chunky blocks in the holder's colour
   const testLanes = [];
@@ -408,18 +464,16 @@ function render() {
     const track = items.length ? stackTrack(items, minSpan) : h('div', { class: 'track' }, h('span', { class: 'free' }, 'free'));
     testLanes.push(lane(`Lane ${n}`, sub, !!l?.waitingSince || l?.stale === 'bad' || !!l?.filesDisagreeSince, track));
   }
-  // the processor beside the lanes (Zeus, 2026-12-07): runner CI and Docker builds load the machine but are not lanes
-  const live = tracks.filter((t) => !t.removed).length;
-  rows.push(
-    card(
-      'test',
-      '🧪',
-      'Test box',
-      `${live} lane${live === 1 ? '' : 's'} on this machine that sessions book to run test suites`,
-      cpuNow ? `${cpuNow.busy.toFixed(1)} / ${cpuNow.cores} cores · ${cpuNow.pct}%` : null,
-      testLanes,
-    ),
-  );
+  const live = tracks.filter((t) => !t.removed);
+  const heldNow = live.filter((t) => (box.lanes || []).some((x) => x.lane === t.lane && x.held)).length;
+  defs.set('test', {
+    icon: '🧪',
+    title: 'Test box',
+    what: `${live.length} lane${live.length === 1 ? '' : 's'} on this machine that sessions book to run test suites`,
+    stat: null,
+    summary: testSummary({ held: heldNow, free: live.length - heldNow, inLine }),
+    body: testLanes,
+  });
 
   // shared locks: env lanes held or frozen, and held browser surfaces, as small grey pills
   const locks = [];
@@ -432,26 +486,24 @@ function render() {
   for (const s of st.surfaces || [])
     if (s.session) locks.push({ label: `Shared browser · ${s.name || s.kind}`, who: s.session, since: s.since || now, frozen: false });
   if (locks.length)
-    rows.push(
-      card(
-        'locks',
-        '🔒',
-        'Shared locks',
-        'one-holder resources: environments and the shared browser',
-        null,
-        locks.map((k) => {
-          const from = Math.max(k.since, start);
-          const text = k.who || 'frozen';
-          const bar = { kind: 'lock', label: k.label, who: k.who, frozen: k.frozen, from: k.since, to: now, open: true, key: `lock|${k.label}` };
-          return lane(
-            k.label,
-            k.who || (k.frozen ? 'frozen' : ''),
-            false,
-            h('div', { class: 'track' }, blk('lock', P(from), W(from, now), h('span', { class: 'pill' }, text), `${text} since ${fmtTime(k.since)}`, null, { '--tw': `${Math.ceil(textPx(text) + 16)}px` }, bar)),
-          );
-        }),
-      ),
-    );
+    defs.set('locks', {
+      icon: '🔒',
+      title: 'Shared locks',
+      what: 'one-holder resources: environments and the shared browser',
+      stat: null,
+      summary: lockSummary(locks),
+      body: locks.map((k) => {
+        const from = Math.max(k.since, start);
+        const text = k.who || 'frozen';
+        const bar = { kind: 'lock', label: k.label, who: k.who, frozen: k.frozen, from: k.since, to: now, open: true, key: `lock|${k.label}` };
+        return lane(
+          k.label,
+          k.who || (k.frozen ? 'frozen' : ''),
+          false,
+          h('div', { class: 'track' }, blk('lock', P(from), W(from, now), h('span', { class: 'pill' }, text), `${text} since ${fmtTime(k.since)}`, null, { '--tw': `${Math.ceil(textPx(text) + 16)}px` }, bar)),
+        );
+      }),
+    });
 
   // runner fleets, one lane per repo: each job a thin line, packed into rows; under them the fleet's capacity gauge,
   // red where it was offline or had runs queued with none online
@@ -514,7 +566,14 @@ function render() {
     const ht = Math.max(30, JOB_TOP + used * JOB_PITCH + (tagged ? 18 : 4) + 12);
     fleetLanes.push(lane(repo, sub, isDown(hh), h('div', { class: 'track fleet', style: { 'block-size': `${ht}px` } }, ...kids)));
   }
-  rows.push(card('ci', '⚙️', 'Local CI runners', "GitHub Actions jobs on this machine's runners · thin line = one job", null, fleetLanes));
+  defs.set('ci', {
+    icon: '⚙️',
+    title: 'Local CI runners',
+    what: "GitHub Actions jobs on this machine's runners · thin line = one job",
+    stat: null,
+    summary: ciSummary([...fleets.values()].map((x) => ({ down: (down[x.repo] || []).some((d) => d.open) }))),
+    body: fleetLanes,
+  });
 
   // pushes: one lane per session → dock · branch; each push a thin rail ending in its outcome, ● docked or ✕ turned
   // back; one still going is a dashed rail with what it is at written above it
@@ -541,11 +600,23 @@ function render() {
       });
       return lane(x.who, `→ ${x.dock} · ${x.branch}`, false, h('div', { class: 'track rails', style: { 'block-size': `${used * RAIL_PITCH + 4}px` } }, ...kidsP));
     });
-    rows.push(card('push', '🚀', 'Pushes', "each session's ship → dock run · ● docked  ✕ turned back  ┄ still going", null, pushLanesDrawn));
+    const seen = pl.flatMap((x) => x.pushes.filter((p) => p.to >= start));
+    defs.set('push', {
+      icon: '🚀',
+      title: 'Pushes',
+      what: "each session's ship → dock run · ● docked  ✕ turned back  ┄ still going",
+      stat: null,
+      summary: pushSummary({
+        open: seen.filter((p) => p.open).length,
+        docked: seen.filter((p) => !p.open && p.outcome === 'docked').length,
+        refused: seen.filter((p) => !p.open && p.outcome !== 'docked').length,
+        hours: Math.round(BEFORE_MS / 3600_000),
+      }),
+      body: pushLanesDrawn,
+    });
   }
 
-  // processor, on the same axis
-  rows.push(h('div', { class: 'group' }, 'Processor'));
+  // the processor, its own card (Alan, 2026-12-13): runner CI and Docker builds load the machine but are not lanes
   const cores = cpuNow?.cores || 12;
   const ceiling = 12;
   const NS = 'http://www.w3.org/2000/svg';
@@ -567,11 +638,9 @@ function render() {
     svg.append(line({ d: `${d} L${pts.at(-1)[0].toFixed(2)} 100 L${pts[0][0].toFixed(2)} 100 Z`, fill: 'rgba(56,189,248,.18)', stroke: 'none' }));
     svg.append(line({ d, fill: 'none', stroke: '#38bdf8', 'stroke-width': 2 }));
   }
-  rows.push(
-    h(
+  const cpuPlot = h(
       'div',
-      { class: 'cpu' },
-      grid(false),
+      { class: 'cpuplot' },
       h(
         'div',
         { class: 'l' },
@@ -591,9 +660,19 @@ function render() {
         h('span', { class: 'ylab left', style: { 'inset-block-start': `${yCeil}%`, color: '#ffb74d' } }, `${ceiling} · ${Math.round((ceiling / cores) * 100)}%`),
         h('span', { class: 'ylab left', style: { 'inset-block-start': '100%' } }, '0'),
       ),
-    ),
-  );
-  // the chart is rebuilt every second: a focused bar is found again by its key, so Tab and Enter keep working
+    );
+  defs.set('cpu', {
+    icon: '🖥️',
+    title: 'Processor',
+    what: 'cores busy on this machine: test suites, runner jobs and builds all share them',
+    stat: cpuNow ? `${cpuNow.busy.toFixed(1)} of ${cores} cores busy (${cpuNow.pct}%)` : null,
+    summary: cpuSummary(cpuNow),
+    body: [cpuPlot],
+  });
+  const shown = prefs.order.filter((k) => defs.has(k));
+  rows.push(...shown.map((k, i) => card(k, i, shown.length)));
+  if (drag || performance.now() < quietUntil) return; // a card is being dragged, or is still gliding to its new place
+  // the chart is rebuilt every second: a focused bar or button is found again by its key, so Tab and Enter keep working
   const active = /** @type {HTMLElement | null} */ (document.activeElement);
   const focusKey = active && chartEl().contains(active) ? active.dataset.k : undefined;
   growSmoothly(chartEl(), () => chartEl().replaceChildren(...rows));
@@ -686,8 +765,8 @@ function growSmoothly(el, redraw) {
   ease.oncancel = done;
 }
 
-/** The bar drawn now for a key; compared as data, never built into a selector. @param {string} key */
-const barEl = (key) => /** @type {HTMLElement | undefined} */ ([...chartEl().querySelectorAll('.blk[data-k]')].find((b) => /** @type {HTMLElement} */ (b).dataset.k === key));
+/** The bar or card button drawn now for a key; compared as data, never built into a selector. @param {string} key */
+const barEl = (key) => /** @type {HTMLElement | undefined} */ ([...chartEl().querySelectorAll('[data-k]')].find((b) => /** @type {HTMLElement} */ (b).dataset.k === key));
 
 // The detail panel: everything known about one bar, untruncated. A modal <dialog closedby="any">: Esc, a click outside
 // or Close shuts it. Placed under the bar it came from (above it when there is no room), kept on screen.
@@ -724,6 +803,141 @@ chartEl().addEventListener('click', (e) => {
   }
   openDetail(btn);
 });
+// The card headers: collapse and expand, move up and down, and drag by the handle.
+const cardsOf = () => /** @type {HTMLElement[]} */ ([...chartEl().querySelectorAll(':scope > section.sec')]);
+const titleOf = (/** @type {string} */ kind) => chartEl().querySelector(`#sec-${kind} .ttl`)?.textContent || kind;
+let sayTimer = 0;
+/** Said politely, a little late: a move refocuses its button, and that announcement would swallow this one. */
+function say(/** @type {string} */ text) {
+  const el = /** @type {HTMLElement} */ (document.getElementById('cardsSay'));
+  el.textContent = '';
+  clearTimeout(sayTimer);
+  sayTimer = window.setTimeout(() => {
+    el.textContent = text;
+  }, 500);
+}
+/**
+ * Put the cards in a new order: saved, redrawn, and every card that moved glides from where it was (FLIP).
+ * @param {string[]} order @param {string} kind the card that was moved @param {DOMRect} [from] where it was let go
+ */
+function reorder(order, kind, from) {
+  const was = new Map(cardsOf().map((c) => [c.dataset.card, c.getBoundingClientRect()]));
+  if (from) was.set(kind, from);
+  const changed = order.join() !== prefs.order.join();
+  prefs.order = order;
+  savePrefs();
+  quietUntil = 0;
+  render();
+  const moved = cardsOf().find((c) => c.dataset.card === kind);
+  moved?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (!calm.matches) {
+    quietUntil = performance.now() + 300;
+    for (const c of cardsOf()) {
+      const a = was.get(c.dataset.card);
+      const dy = a ? a.top - c.getBoundingClientRect().top : 0;
+      if (Math.abs(dy) >= 1) c.animate([{ translate: `0 ${dy}px` }, { translate: '0 0' }], { duration: 260, easing: 'cubic-bezier(.2,.7,.3,1)' });
+    }
+  }
+  if (changed) {
+    const shown = cardsOf().map((c) => c.dataset.card);
+    say(`${titleOf(kind)} moved to place ${shown.indexOf(kind) + 1} of ${shown.length}`);
+  }
+}
+/** One step up (-1) or down (+1), past the next card shown. @param {string} kind @param {-1 | 1} by */
+function step(kind, by) {
+  const shown = cardsOf().map((c) => /** @type {string} */ (c.dataset.card));
+  const order = moveCard(prefs.order, kind, by, shown);
+  if (order !== prefs.order) reorder(order, kind);
+}
+chartEl().addEventListener('click', (e) => {
+  const t = /** @type {Element} */ (e.target);
+  const kind = /** @type {HTMLElement | null} */ (t.closest?.('section.sec'))?.dataset.card;
+  if (!kind) return;
+  if (t.closest('.disc')) {
+    prefs.collapsed = prefs.collapsed.includes(kind) ? prefs.collapsed.filter((k) => k !== kind) : [...prefs.collapsed, kind];
+    savePrefs();
+    quietUntil = 0;
+    render();
+  }
+  const mv = /** @type {HTMLElement | null} */ (t.closest('.mv'));
+  if (mv && mv.getAttribute('aria-disabled') !== 'true') step(kind, mv.dataset.step === '1' ? 1 : -1);
+});
+chartEl().addEventListener('keydown', (e) => {
+  const grip = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest?.('.grip'));
+  const kind = /** @type {HTMLElement | null} */ (grip?.closest('section.sec'))?.dataset.card;
+  if (!kind) return;
+  if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+  e.preventDefault();
+  step(kind, e.key === 'ArrowUp' ? -1 : 1);
+});
+// dragging by the handle: the card lifts and follows the pointer, a line marks where it will land, it moves on release
+chartEl().addEventListener('pointerdown', (e) => {
+  const grip = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest?.('.grip'));
+  const card = /** @type {HTMLElement | null} */ (grip?.closest('section.sec'));
+  if (!grip || !card || e.button !== 0 || drag) return;
+  e.preventDefault();
+  grip.setPointerCapture(e.pointerId);
+  drag = { kind: /** @type {string} */ (card.dataset.card), pointerId: e.pointerId, y0: e.clientY, card, before: undefined };
+  document.documentElement.classList.add('card-dragging');
+  card.classList.add('lifted');
+});
+document.addEventListener('pointermove', (e) => {
+  if (!drag || e.pointerId !== drag.pointerId) return;
+  drag.card.style.translate = `0 ${e.clientY - drag.y0}px`;
+  // where it lands: in front of the first other card whose middle is below the pointer, else at the end
+  const others = cardsOf().filter((c) => c !== drag?.card);
+  const next = others.find((c) => {
+    const r = c.getBoundingClientRect();
+    return e.clientY < r.top + r.height / 2;
+  });
+  drag.before = next ? /** @type {string} */ (next.dataset.card) : null;
+  const cards = cardsOf();
+  const own = cards[cards.indexOf(drag.card) + 1];
+  const chart = chartEl();
+  if ((next || null) === (own || null)) {
+    delete chart.dataset.drop; // its own place: no marker
+    return;
+  }
+  const prev = next ? others[others.indexOf(next) - 1] : others.at(-1);
+  const a = prev?.getBoundingClientRect();
+  const b = next?.getBoundingClientRect();
+  const y = a && b ? (a.bottom + b.top) / 2 : b ? b.top - 7 : /** @type {DOMRect} */ (a).bottom + 7;
+  const r = /** @type {DOMRect} */ (a || b);
+  chart.dataset.drop = '';
+  chart.style.setProperty('--drop-x', `${r.left}px`);
+  chart.style.setProperty('--drop-y', `${y}px`);
+  chart.style.setProperty('--drop-w', `${r.width}px`);
+});
+/** Let go (commit) or cancel (Escape, a lost pointer): either way the card comes down where it belongs. @param {boolean} commit */
+function endDrag(commit) {
+  const d = drag;
+  if (!d) return;
+  drag = null;
+  const at = d.card.getBoundingClientRect();
+  d.card.style.translate = '';
+  d.card.classList.remove('lifted');
+  document.documentElement.classList.remove('card-dragging');
+  delete chartEl().dataset.drop;
+  if (commit && d.before !== undefined) reorder(dropCard(prefs.order, d.kind, d.before), d.kind, at);
+  else {
+    if (!commit) say(`Move of ${titleOf(d.kind)} cancelled`);
+    reorder(prefs.order, d.kind, at);
+  }
+  barEl(`card|${d.kind}|grip`)?.focus({ preventScroll: true });
+}
+document.addEventListener('pointerup', (e) => {
+  if (drag && e.pointerId === drag.pointerId) endDrag(true);
+});
+document.addEventListener('pointercancel', (e) => {
+  if (drag && e.pointerId === drag.pointerId) endDrag(false);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && drag) endDrag(false);
+});
+chartEl().addEventListener('lostpointercapture', () => {
+  if (drag && !drag.card.isConnected) endDrag(false);
+});
+
 // the bar that opened it was likely redrawn while it was open: give focus back to the one drawn now
 detail.addEventListener('close', () => barEl(detailKey)?.focus({ preventScroll: true }));
 // light dismiss where `closedby` is missing (Safari): a press and release both outside the panel

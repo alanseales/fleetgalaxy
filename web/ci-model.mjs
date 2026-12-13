@@ -342,9 +342,9 @@ export function pushLanes(snapshot, pushEvents, now) {
 
 /**
  * The four answer cards and the guard rails, in words.
- * @param {{box: any, health: Record<string, any>, cpu: any, relay: any, now: number, fmtTime: (t: number) => string, orchestrator?: string}} s
+ * @param {{box: any, health: Record<string, any>, cpu: any, relay: any, now: number, fmtTime: (t: number) => string, orchestrator?: string, timeZone?: string}} s
  */
-export function answers({ box, health, cpu, relay, now, fmtTime, orchestrator = 'the orchestrator' }) {
+export function answers({ box, health, cpu, relay, now, fmtTime, orchestrator = 'the orchestrator', timeZone }) {
   const ls = lanesOf(box);
   const dur = fmtDuration;
   const lanes = laneNumbers(box).map((n) => {
@@ -396,7 +396,7 @@ export function answers({ box, health, cpu, relay, now, fmtTime, orchestrator = 
       { text: box?.devFrozen ? 'Dev frozen' : 'Dev not frozen', level: box?.devFrozen ? 'warn' : 'ok' },
       { text: overrun ? 'Estimate overrun' : 'No estimate overrun', level: overrun ? 'bad' : 'ok' },
       {
-        text: relay?.since ? `Watcher ${relay.on ? 'on' : 'off'} since ${fmtTime(ms(relay.since))}` : 'Watcher off',
+        text: relay?.since ? `Watcher ${relay.on ? 'on' : 'off'} since ${sinceText(ms(relay.since), now, fmtTime, timeZone)}` : 'Watcher off',
         level: relay?.on ? 'ok' : 'bad',
       },
     ],
@@ -585,4 +585,108 @@ export function keepLabels(items, gap = 6) {
     kept.push([a, b]);
     return true;
   });
+}
+
+// ---- the cards: their order, collapse state and one-line summaries (Alan, 2026-12-13) ----
+
+/** The chart's cards, in their default order. */
+export const CARD_IDS = ['cpu', 'test', 'locks', 'ci', 'push'];
+
+/**
+ * The cards' saved order and collapse state, from localStorage's text. Anything unreadable is the default; a saved
+ * order keeps its known ids in its own order, drops unknown and repeated ones, and puts any card it lacks at the end.
+ * @param {string | null | undefined} raw @param {string[]} [ids]
+ * @returns {{order: string[], collapsed: string[]}}
+ */
+export function readCardPrefs(raw, ids = CARD_IDS) {
+  let j = null;
+  try {
+    j = raw ? JSON.parse(raw) : null;
+  } catch {
+    j = null;
+  }
+  const list = (/** @type {any} */ v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []);
+  const saved = list(j?.order).filter((x, i, a) => ids.includes(x) && a.indexOf(x) === i);
+  return {
+    order: [...saved, ...ids.filter((x) => !saved.includes(x))],
+    collapsed: list(j?.collapsed).filter((x, i, a) => ids.includes(x) && a.indexOf(x) === i),
+  };
+}
+
+/**
+ * The order after moving one card a step up (-1) or down (+1) past the next card that is shown: cards not drawn now
+ * (no locks held, no pushes in view) keep their places. Unchanged at either end.
+ * @param {string[]} order @param {string} id @param {-1 | 1} step @param {string[]} [shown]
+ */
+export function moveCard(order, id, step, shown = order) {
+  const vis = order.filter((x) => shown.includes(x));
+  const at = vis.indexOf(id);
+  const past = vis[at + step];
+  if (at < 0 || past === undefined) return order;
+  const rest = order.filter((x) => x !== id);
+  const i = rest.indexOf(past) + (step > 0 ? 1 : 0);
+  return [...rest.slice(0, i), id, ...rest.slice(i)];
+}
+
+/**
+ * The order after dropping a card in front of another (or at the end, `before` null).
+ * @param {string[]} order @param {string} id @param {string | null} before
+ */
+export function dropCard(order, id, before) {
+  if (before === id) return order;
+  const rest = order.filter((x) => x !== id);
+  const i = before === null ? rest.length : rest.indexOf(before);
+  return i < 0 ? order : [...rest.slice(0, i), id, ...rest.slice(i)];
+}
+
+const joinDot = (/** @type {string[]} */ parts) => parts.filter(Boolean).join(' · ');
+
+/** The test box, collapsed: "2 held · 1 free · 1 in line". @param {{held: number, free: number, inLine: number}} c */
+export function testSummary({ held, free, inLine }) {
+  return joinDot([held ? `${held} held` : '', free ? `${free} free` : '', inLine ? `${inLine} in line` : '']) || 'no lanes';
+}
+
+/** The runner fleets, collapsed: "4 fleets · all online", "4 fleets · 1 down". @param {{down: boolean}[]} fleets */
+export function ciSummary(fleets) {
+  if (!fleets.length) return 'no runners';
+  const n = fleets.length;
+  const d = fleets.filter((f) => f.down).length;
+  return `${n} fleet${n === 1 ? '' : 's'} · ${d ? `${d} down` : 'all online'}`;
+}
+
+/**
+ * The pushes, collapsed: "1 open · 4 docked · 1 turned back · last 3 h". Only the axis's hours are loaded, so the
+ * count says which hours it covers rather than "today".
+ * @param {{open: number, docked: number, refused: number, hours: number}} c
+ */
+export function pushSummary({ open, docked, refused, hours }) {
+  const said = joinDot([open ? `${open} open` : '', docked ? `${docked} docked` : '', refused ? `${refused} turned back` : '']);
+  return `${said || 'none'} · last ${hours} h`;
+}
+
+/** The shared locks, collapsed: "Quill prod frozen · Orbit staging: Mike". @param {{label: string, who: string | null, frozen?: boolean}[]} locks */
+export function lockSummary(locks) {
+  if (!locks.length) return 'nothing held';
+  const words = locks.map((k) => (k.who ? `${k.label}: ${k.who}` : `${k.label} frozen`));
+  return words.length > 2 ? `${joinDot(words.slice(0, 2))} · +${words.length - 2} more` : joinDot(words);
+}
+
+/** The processor, collapsed: "63% busy". @param {{pct: number} | null | undefined} cpu */
+export function cpuSummary(cpu) {
+  return cpu ? `${cpu.pct}% busy` : 'no reading yet';
+}
+
+/** "2026-12-11" for a moment, in a time zone (the browser's when none): the calendar day it falls on. @param {number} t @param {string} [timeZone] */
+export function dayOf(t, timeZone) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(t);
+}
+
+/**
+ * When something started, for a chip that may have been on for days: the time if it is today, else the date too,
+ * "Dec 11, 10:15 PM".
+ * @param {number} t @param {number} now @param {(t: number) => string} fmtTime @param {string} [timeZone]
+ */
+export function sinceText(t, now, fmtTime, timeZone) {
+  if (dayOf(t, timeZone) === dayOf(now, timeZone)) return fmtTime(t);
+  return `${new Intl.DateTimeFormat('en-US', { timeZone, month: 'short', day: 'numeric' }).format(t)}, ${fmtTime(t)}`;
 }

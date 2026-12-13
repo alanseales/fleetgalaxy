@@ -4,9 +4,13 @@ import {
   answers,
   barDetail,
   boxHistory,
+  CARD_IDS,
+  ciSummary,
   cpuRuns,
+  cpuSummary,
   DEFAULT_EST_MIN,
   diskReading,
+  dropCard,
   fleetChip,
   fleetDown,
   fleetJobs,
@@ -16,6 +20,8 @@ import {
   keepLabels,
   laneCountChanges,
   laneTracks,
+  lockSummary,
+  moveCard,
   nearestRect,
   onlineLabel,
   outageLabel,
@@ -24,7 +30,11 @@ import {
   pct,
   plan,
   pushLanes,
+  pushSummary,
   queueOf,
+  readCardPrefs,
+  sinceText,
+  testSummary,
   textPx,
 } from '../web/ci-model.mjs';
 
@@ -271,6 +281,7 @@ describe('the answer cards', () => {
       relay: { on: true, since: iso(NOW - min(60)) },
       now: NOW,
       fmtTime,
+      timeZone: 'UTC',
     });
     expect(a.lanes[0]).toMatchObject({ who: 'A', bad: true }); // 20 min past its estimate
     expect(a.lanes[0].line).toBe('held 50 min · 20 min over estimate');
@@ -302,6 +313,7 @@ describe('the answer cards', () => {
       relay: { on: false, since: iso(NOW - min(2)) },
       now: NOW,
       fmtTime,
+      timeZone: 'UTC',
     });
     expect(a.lanes[0]).toMatchObject({ bad: true, line: 'free 4 min while someone is in line' });
     expect(a.guards[2]).toEqual({ text: 'Watcher off since 03:28', level: 'bad' });
@@ -654,5 +666,87 @@ describe('the four sections each draw their own shape (owner, 2026-12-13: "they 
         { x: 27, w: 20 },
       ]),
     ).toEqual([true, true]);
+  });
+});
+
+describe('the cards: order, collapse and summaries (Alan, 2026-12-13)', () => {
+  it('reads a saved order: known ids in its order, unknown and repeated dropped, missing ones at the end', () => {
+    expect(readCardPrefs(null)).toEqual({ order: CARD_IDS, collapsed: [] });
+    expect(readCardPrefs('not json')).toEqual({ order: CARD_IDS, collapsed: [] });
+    expect(readCardPrefs('{"order":"push"}').order).toEqual(CARD_IDS);
+    const p = readCardPrefs(
+      JSON.stringify({ order: ['push', 'gone', 'test', 'push', 7], collapsed: ['ci', 'gone', 'ci'] }),
+    );
+    expect(p.order).toEqual(['push', 'test', 'cpu', 'locks', 'ci']);
+    expect(p.collapsed).toEqual(['ci']);
+    // a card added later (not in an older saved order) goes at the end
+    expect(readCardPrefs(JSON.stringify({ order: ['b', 'a'] }), ['a', 'b', 'new']).order).toEqual(['b', 'a', 'new']);
+  });
+
+  it('moves a card one step past the next card shown; unchanged at either end', () => {
+    const o = ['cpu', 'test', 'locks', 'ci', 'push'];
+    expect(moveCard(o, 'test', -1)).toEqual(['test', 'cpu', 'locks', 'ci', 'push']);
+    expect(moveCard(o, 'test', 1)).toEqual(['cpu', 'locks', 'test', 'ci', 'push']);
+    expect(moveCard(o, 'cpu', -1)).toBe(o);
+    expect(moveCard(o, 'push', 1)).toBe(o);
+    // locks not drawn: test steps past it to below ci, and ci steps up past it to above test
+    const shown = ['cpu', 'test', 'ci', 'push'];
+    expect(moveCard(o, 'test', 1, shown)).toEqual(['cpu', 'locks', 'ci', 'test', 'push']);
+    expect(moveCard(o, 'ci', -1, shown)).toEqual(['cpu', 'ci', 'test', 'locks', 'push']);
+    expect(moveCard(o, 'nope', 1)).toBe(o);
+  });
+
+  it('drops a card in front of another, or at the end', () => {
+    const o = ['cpu', 'test', 'locks', 'ci', 'push'];
+    expect(dropCard(o, 'push', 'test')).toEqual(['cpu', 'push', 'test', 'locks', 'ci']);
+    expect(dropCard(o, 'cpu', null)).toEqual(['test', 'locks', 'ci', 'push', 'cpu']);
+    expect(dropCard(o, 'ci', 'ci')).toBe(o);
+    expect(dropCard(o, 'ci', 'gone')).toBe(o);
+  });
+
+  it('sums each card up in one line', () => {
+    expect(testSummary({ held: 2, free: 1, inLine: 1 })).toBe('2 held · 1 free · 1 in line');
+    expect(testSummary({ held: 0, free: 3, inLine: 0 })).toBe('3 free');
+    expect(testSummary({ held: 0, free: 0, inLine: 0 })).toBe('no lanes');
+    expect(ciSummary([{ down: false }, { down: false }, { down: false }, { down: false }])).toBe(
+      '4 fleets · all online',
+    );
+    expect(ciSummary([{ down: false }, { down: true }])).toBe('2 fleets · 1 down');
+    expect(ciSummary([{ down: false }])).toBe('1 fleet · all online');
+    expect(ciSummary([])).toBe('no runners');
+    expect(pushSummary({ open: 3, docked: 5, refused: 0, hours: 3 })).toBe('3 open · 5 docked · last 3 h');
+    expect(pushSummary({ open: 0, docked: 0, refused: 1, hours: 3 })).toBe('1 turned back · last 3 h');
+    expect(pushSummary({ open: 0, docked: 0, refused: 0, hours: 3 })).toBe('none · last 3 h');
+    expect(lockSummary([{ label: 'staging', who: null, frozen: true }])).toBe('staging frozen');
+    expect(
+      lockSummary([
+        { label: 'A prod', who: 'Kim' },
+        { label: 'B dev', who: null },
+        { label: 'C', who: 'Lee' },
+        { label: 'D', who: 'Max' },
+      ]),
+    ).toBe('A prod: Kim · B dev frozen · +2 more');
+    expect(lockSummary([])).toBe('nothing held');
+    expect(cpuSummary({ pct: 63 })).toBe('63% busy');
+    expect(cpuSummary(null)).toBe('no reading yet');
+  });
+
+  it('the watcher chip says the date when "since" is not today (Zeus, 2026-12-13)', () => {
+    const t = Date.UTC(2026, 11, 12, 3, 15); // Dec 11, 10:15 PM in New York
+    const ft = (/** @type {number} */ x) =>
+      new Date(x).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
+    expect(sinceText(t, t + min(30), ft, 'America/New_York')).toBe('10:15 PM');
+    expect(sinceText(t, Date.UTC(2026, 11, 12, 5, 1), ft, 'America/New_York')).toBe('Dec 11, 10:15 PM'); // just past midnight there
+    expect(sinceText(t, Date.UTC(2026, 11, 12, 5, 1), fmtTime, 'UTC')).toBe('03:15'); // the same day in UTC
+    const a = answers({
+      box: {},
+      health: {},
+      cpu: null,
+      relay: { on: false, since: iso(t) },
+      now: Date.UTC(2026, 11, 13, 15),
+      fmtTime: ft,
+      timeZone: 'America/New_York',
+    });
+    expect(a.guards[2].text).toBe('Watcher off since Dec 11, 10:15 PM');
   });
 });
