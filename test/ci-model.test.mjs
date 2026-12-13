@@ -159,6 +159,31 @@ describe('runner fleets and pushes', () => {
     expect(onlineLabel({ online: 3, expected: 4, stale: 0 })).toBe('3 / 4 online');
   });
 
+  it('a slot re-registering between jobs is not an outage; a longer offline spell or a stranded queue is', () => {
+    const ok = { online: 6, expected: 6, stale: 0, down: false };
+    const gap = { online: 5, expected: 6, stale: 0, down: true };
+    const d = fleetDown(
+      [
+        { ts: NOW - min(30), fleets: { CalendarPA: gap } },
+        { ts: NOW - min(30) + 20_000, fleets: { CalendarPA: ok } }, // 20 s: a slot between jobs
+        { ts: NOW - min(20), fleets: { CalendarPA: gap } },
+        { ts: NOW - min(17), fleets: { CalendarPA: ok } }, // 3 min: down for real
+        {
+          ts: NOW - min(10),
+          fleets: { CalendarPA: { online: 0, expected: 6, queued: 1, noRunner: true, down: true } },
+        },
+        { ts: NOW - min(10) + 5_000, fleets: { CalendarPA: ok } }, // a queue with no runner counts however short
+        { ts: NOW - 30_000, fleets: { CalendarPA: gap } }, // open, but only 30 s so far
+      ],
+      null,
+      NOW,
+    );
+    expect(d.CalendarPA).toEqual([
+      { from: NOW - min(20), to: NOW - min(17), open: false, noRunner: false },
+      { from: NOW - min(10), to: NOW - min(10) + 5_000, open: false, noRunner: true },
+    ]);
+  });
+
   it("a restart's dead registrations do not keep the band red once the slots are back", () => {
     const d = fleetDown(
       [

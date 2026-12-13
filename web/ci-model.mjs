@@ -200,6 +200,9 @@ export function fleetJobs(runnerEvents, runners, now) {
   return out;
 }
 
+/** How long a fleet must read offline before the board calls it down: longer than a slot's re-register between jobs. */
+export const RUNNER_GAP_MS = 90_000;
+
 /**
  * Pure: is this fleet health red? The server says so in `down`. Health events written before it did counted every
  * registration GitHub listed, dead ones included, as expected, so for those the running containers stand in when there
@@ -236,6 +239,12 @@ export function fleetDown(healthEvents, current, now) {
   for (const ev of healthEvents) see(ev.fleets, ms(ev.ts) || now);
   if (current) see(current, now);
   for (const [repo, b] of Object.entries(open)) (out[repo] ||= []).push({ ...b, to: now });
+  // An ephemeral runner re-registers after every job, so a slot reads offline for ~20 s between jobs. Those gaps are
+  // not an outage: an offline spell counts once it has lasted RUNNER_GAP_MS. Runs queued with none online always count.
+  for (const repo of Object.keys(out)) {
+    out[repo] = out[repo].filter((b) => b.noRunner || b.to - b.from >= RUNNER_GAP_MS);
+    if (!out[repo].length) delete out[repo];
+  }
   return out;
 }
 
