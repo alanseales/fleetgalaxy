@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { Alerts, OVERRUN_GRACE_MS, RELEASE_WAIT_MS, STALE_REMIND_MS } from '../src/watcher/alerts.mjs';
 import { FREE_WAIT_ALERT_MS } from '../src/watcher/box.mjs';
 import { busyCores, Cpu } from '../src/watcher/cpu.mjs';
-import { Fleet } from '../src/watcher/fleet.mjs';
+import { Fleet, foldRegistrations } from '../src/watcher/fleet.mjs';
 import { RELAY_STALE_MS, relayState } from '../src/watcher/index.mjs';
 import { dockName, Pushes, pushTarget, stepsOnce } from '../src/watcher/pushes.mjs';
 
@@ -239,6 +239,43 @@ describe('fleet health: runners online / expected per repo', () => {
     fleet.emitHealth();
     expect(events.filter((e) => e.type === 'fleet_health')).toHaveLength(1); // on change only
     expect(events[0].summary).toBe('ledgerly 0/2 online · 1 queued');
+    rmSync(dir, { recursive: true });
+  });
+
+  it("foldRegistrations: per slot, so a restarted slot's dead registration is stale, not offline", () => {
+    const reg = (n, suffix, status) => ({ name: `calpa-local-${n}-${suffix}`, status });
+    // CalendarPA after a restart: six slots up, five dead registrations GitHub still lists
+    const regs = [1, 2, 3, 4, 5, 6].map((n) => reg(n, 200 + n, 'online'));
+    for (const n of [1, 2, 3, 4, 5]) regs.push(reg(n, 100 + n, 'offline'));
+    expect(foldRegistrations(regs, 6)).toEqual({ online: 6, expected: 6, stale: 5 });
+    expect(foldRegistrations(regs)).toEqual({ online: 6, expected: 6, stale: 5 }); // no slots setting: slots seen
+    // a slot down for real: only its dead registration left
+    const down = regs.filter((r) => r.name !== 'calpa-local-5-205');
+    expect(foldRegistrations(down, 6)).toEqual({ online: 5, expected: 6, stale: 4 });
+    // GitHub already dropped slot 5 entirely: only the slots setting still notices it
+    const gone = down.filter((r) => !r.name.startsWith('calpa-local-5-'));
+    expect(foldRegistrations(gone, 6)).toMatchObject({ online: 5, expected: 6 });
+    expect(foldRegistrations(gone)).toMatchObject({ online: 5, expected: 5 });
+    // a runner name without a slot counts on its own; a bad slots setting falls back
+    expect(foldRegistrations([{ name: 'odd', status: 'online' }], 0)).toEqual({ online: 1, expected: 1, stale: 0 });
+    expect(foldRegistrations([], 4)).toEqual({ online: 0, expected: 4, stale: 0 });
+  });
+
+  it('health: stale registrations never make a fleet red; fewer slots online than expected does', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fg-fleet-'));
+    const events = [];
+    const fleet = new Fleet({ emit: (e) => events.push(e), historyFile: join(dir, 'h.json') });
+    fleet.registered = { orb: { online: 6, expected: 6, stale: 5 }, ledger: { online: 3, expected: 4, stale: 2 } };
+    fleet.dockerUp = { shop: 4 };
+    let h = fleet.health();
+    expect(h.Orbit).toMatchObject({ online: 6, expected: 6, stale: 5, down: false });
+    expect(h.ledgerly).toMatchObject({ online: 3, expected: 4, stale: 2, down: true });
+    fleet.emitHealth();
+    expect(events[0].summary).toBe('ledgerly 3/4 online');
+    // a fleet with a slots setting and nothing running, GitHub unreachable: down, not absent
+    fleet.dockerUp = {};
+    h = fleet.health();
+    expect(h.TheCornerShop).toMatchObject({ online: 0, expected: 4, down: true });
     rmSync(dir, { recursive: true });
   });
 

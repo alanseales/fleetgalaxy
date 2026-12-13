@@ -232,7 +232,15 @@ collectors (see the README's **Runners & Box** section).
   note of runner load) reads "stale, Zeus to clear", not "HELD by".
   Also appended to `data/alerts.jsonl`. Never a purpose, a path or a command.
 - **`fleet_health`** — runner fleet health per repo, whenever it changes:
-  `fleets` maps a repo to `{fleet, online, expected, queued, noRunner}`.
+  `fleets` maps a repo to `{fleet, online, expected, stale, docker, busy,
+  queued, running, noRunner, down}`. `online` / `expected` count slots, not
+  registrations: a restarted container registers again under a new suffix while
+  GitHub keeps listing the dead one offline for up to a day, and those extra
+  registrations are `stale`, never red. `expected` is the fleet's `slots`
+  setting, else the slots GitHub has seen. `down` is red: runs queued with no
+  runner, or fewer slots online than expected. Events from before `down`
+  existed counted every registration; the board reads those against the
+  running containers instead.
 - **`push`** — a `git push` seen in the process table: `phase` is `start`,
   `step` (a gate stage under it, `step` names the tool) or `end` (`outcome`
   `docked` when the remote branch now has the sha, else `turned back`). Each

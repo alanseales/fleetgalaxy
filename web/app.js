@@ -1081,11 +1081,11 @@ function renderRunnersCollapsed() {
   const at = iso => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''; };
   fr.innerHTML = [...fleets].map(([f, rs]) => {
     const h = Object.values(fleetHealth).find(x => x && x.fleet === f), busy = rs.filter(r => r.state === 'busy'), idle = rs.length - busy.length;
-    const expected = h ? h.expected : rs.length, online = h ? h.online : rs.length, red = !!h && (h.noRunner || online < expected);
+    const expected = h ? h.expected : rs.length, online = h ? h.online : rs.length, red = !!h && (h.down ?? (h.noRunner || online < expected));
     const col = rs[0] && REPOS[rs[0].repo] ? REPOS[rs[0].repo].color : '#94a3b8';
     const rows = busy.map(r => { const p = r.totalMs ? 100 - r.etaMs / r.totalMs * 100 : 0;
       return `<div class="runner busy" data-name="${esc(r.name)}" style="--rc:${esc(REPOS[r.repo] ? REPOS[r.repo].color : col)};--p:${p.toFixed(0)}%"><span class="n">${esc(r.name)}</span><span class="j">${esc(r.repo)}${r.branch ? ` · ${esc(r.branch)}` : ''} · ${esc(r.job)}${r.attempt > 1 ? ` · attempt ${esc(r.attempt)}` : ''}${r.startedAt ? ` · since ${esc(at(r.startedAt))}, ${fmtMs(Date.now() - new Date(r.startedAt))} in` : ''}</span><span class="e" title="estimated time left">~${fmtMs(r.etaMs)} left</span></div>`; }).join('');
-    const summary = red ? `${online} / ${expected} online${h.queued ? ` · ${h.queued} queued` : ''}${h.noRunner ? ' · no runner' : ''}`
+    const summary = red ? `${online} / ${expected} online${h.stale ? ` · ${h.stale} stale` : ''}${h.queued ? ` · ${h.queued} queued` : ''}${h.noRunner ? ' · no runner' : ''}`
       : busy.length ? `${idle} idle` : `${idle} / ${expected} idle`;
     return rows + `<div class="runner idle${red ? ' down' : ''}" data-fleet="${esc(f)}" style="--rc:${esc(col)}${red ? `;${DOWN_STYLE}` : ''}"><span class="n">${esc(f)}</span><span class="j">${esc(summary)}</span><span class="e"></span></div>`; }).join('');
 }

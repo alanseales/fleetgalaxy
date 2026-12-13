@@ -8,6 +8,8 @@ import {
   cpuRuns,
   diskReading,
   fleetDown,
+  isDown,
+  onlineLabel,
   fleetJobs,
   fleetOfRunner,
   laneCountChanges,
@@ -368,9 +370,9 @@ function render() {
     if (!fleets.has(f)) fleets.set(f, { repo: r.repo || f, h: null });
   }
   for (const [f, { repo, h: hh }] of fleets) {
-    const red = !!hh && (hh.noRunner || hh.online < hh.expected);
+    const red = isDown(hh);
     const sub = hh
-      ? `${f} · ${hh.online} / ${hh.expected} online${hh.busy ? ` · ${hh.busy} busy` : ''}${hh.queued ? ` · ${hh.queued} queued` : ''}`
+      ? `${f} · ${onlineLabel(hh)}${hh.busy ? ` · ${hh.busy} busy` : ''}${hh.queued ? ` · ${hh.queued} queued` : ''}`
       : f;
     const kids = [];
     for (const d of down[repo] || []) {

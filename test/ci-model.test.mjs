@@ -8,8 +8,10 @@ import {
   diskReading,
   fleetDown,
   fleetJobs,
+  isDown,
   laneCountChanges,
   laneTracks,
+  onlineLabel,
   ownerColour,
   pct,
   plan,
@@ -144,6 +146,32 @@ describe('runner fleets and pushes', () => {
     expect(j[1].branch).toBe('dev');
   });
 
+  it("isDown: the server's down when it says; older events read against the running containers", () => {
+    expect(isDown({ online: 6, expected: 6, stale: 5, down: false })).toBe(false);
+    expect(isDown({ online: 3, expected: 4, stale: 0, down: true })).toBe(true);
+    // before `down`: expected counted dead registrations (bds after its restart, 4 of 8)
+    expect(isDown({ online: 4, expected: 8, docker: 4, noRunner: false })).toBe(false);
+    expect(isDown({ online: 0, expected: 4, docker: 0, noRunner: false })).toBe(true); // the real outage
+    expect(isDown({ online: 2, expected: 4, docker: 4, noRunner: false })).toBe(true);
+    expect(isDown({ online: 0, expected: 0, docker: 0, queued: 1, noRunner: true })).toBe(true);
+    expect(isDown(null)).toBe(false);
+    expect(onlineLabel({ online: 6, expected: 6, stale: 5 })).toBe('6 / 6 online · 5 stale');
+    expect(onlineLabel({ online: 3, expected: 4, stale: 0 })).toBe('3 / 4 online');
+  });
+
+  it("a restart's dead registrations do not keep the band red once the slots are back", () => {
+    const d = fleetDown(
+      [
+        { ts: NOW - min(60), fleets: { bds: { online: 0, expected: 4, docker: 0, noRunner: false } } },
+        { ts: NOW - min(40), fleets: { bds: { online: 4, expected: 8, docker: 4, noRunner: false } } },
+        { ts: NOW - min(20), fleets: { bds: { online: 4, expected: 4, stale: 4, docker: 4, down: false } } },
+      ],
+      { bds: { online: 4, expected: 4, stale: 0, docker: 4, down: false } },
+      NOW,
+    );
+    expect(d.bds).toEqual([{ from: NOW - min(60), to: NOW - min(40), open: false, noRunner: false }]);
+  });
+
   it('a fleet is red while offline or queued with none online, from the health events', () => {
     const d = fleetDown(
       [
@@ -213,7 +241,11 @@ describe('the answer cards', () => {
     expect(a.lanes[0].line).toBe('held 50 min · 20 min over estimate');
     expect(a.lanes[1]).toMatchObject({ who: 'B', bad: false, calm: true, line: 'held 20 min · waiting on: CI re-run' });
     expect(a.next).toMatchObject([{ who: 'C' }]);
-    expect(a.ci).toMatchObject({ bad: true, line: '1 repo queued, no runner', detail: 'ledgerly 0/2 · 1 queued' });
+    expect(a.ci).toMatchObject({
+      bad: true,
+      line: '1 repo queued, no runner',
+      detail: 'ledgerly 0 / 2 online · 1 queued',
+    });
     expect(a.guards.map((g) => [g.text, g.level])).toEqual([
       ['Dev frozen', 'warn'],
       ['Estimate overrun', 'bad'],

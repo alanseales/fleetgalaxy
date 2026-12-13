@@ -22,7 +22,7 @@ export function configFile(name) {
 const home = (p) => (typeof p === 'string' && p.startsWith('~/') ? path.join(os.homedir(), p.slice(2)) : p);
 
 /**
- * @typedef {{fleet: string, repo: string, label: string, local: string}} FleetDef
+ * @typedef {{fleet: string, repo: string, label: string, local: string, slots?: number}} FleetDef
  * @typedef {{
  *   orchestrator: string,
  *   sharedChromeProfile: string | null,

@@ -200,7 +200,16 @@ export function fleetJobs(runnerEvents, runners, now) {
   return out;
 }
 
-const isDown = (/** @type {any} */ h) => !!h && (h.noRunner || h.online < h.expected);
+/**
+ * Pure: is this fleet health red? The server says so in `down`. Health events written before it did counted every
+ * registration GitHub listed, dead ones included, as expected, so for those the running containers stand in when there
+ * were any. @param {any} h
+ */
+export const isDown = (h) =>
+  !!h && (h.down ?? (h.noRunner || h.online < (h.stale === undefined && h.docker > 0 ? h.docker : h.expected)));
+
+/** Pure: "6 / 6 online · 5 stale" for a fleet's health. @param {any} h */
+export const onlineLabel = (h) => `${h.online} / ${h.expected} online${h.stale ? ` · ${h.stale} stale` : ''}`;
 
 /**
  * Red spells per repo: runners offline, or runs queued and none online. From fleet_health events and the current health.
@@ -316,13 +325,13 @@ export function answers({ box, health, cpu, relay, now, fmtTime, orchestrator = 
       ? {
           bad: true,
           line: `${red.length} repo${red.length > 1 ? 's' : ''} ${red.some(([, h]) => h.noRunner) ? 'queued, no runner' : 'with runners offline'}`,
-          detail: red.map(([repo, h]) => `${repo} ${h.online}/${h.expected}${h.queued ? ` · ${h.queued} queued` : ''}`).join(' · '),
+          detail: red.map(([repo, h]) => `${repo} ${onlineLabel(h)}${h.queued ? ` · ${h.queued} queued` : ''}`).join(' · '),
         }
       : {
           bad: false,
           line: 'all fleets online',
           detail: Object.values(health || {})
-            .map((h) => `${h.fleet} ${h.online}/${h.expected}`)
+            .map((h) => `${h.fleet} ${onlineLabel(h)}`)
             .join(' · '),
         },
     guards: [

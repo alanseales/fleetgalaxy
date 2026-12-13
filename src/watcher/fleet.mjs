@@ -29,6 +29,35 @@ export function repoPath(repo) {
   return `/repos/${repo}`;
 }
 
+/**
+ * Pure: a fleet's GitHub registrations folded per slot. A restarted container registers again under a new suffix
+ * (`bds-local-3-1797183530`) and GitHub keeps the dead one listed, offline, for up to a day, so counting registrations
+ * would call a healthy fleet "4 / 8 online". A slot is online when any registration for it is; the extra
+ * registrations of a slot are `stale`. `slots` is the fleet's configured size (settings: runnerFleets[].slots); without
+ * it, the slots GitHub has seen stand in, which cannot notice a slot whose last registration GitHub already dropped.
+ * @param {{name?: string, status?: string}[]} regs registrations carrying the fleet's label @param {number} [slots]
+ * @returns {{online: number, expected: number, stale: number}}
+ */
+export function foldRegistrations(regs, slots) {
+  /** @type {Map<string, boolean>} slot key → any registration online */
+  const bySlot = new Map();
+  for (const r of regs) {
+    const key = r.name?.match(/-(\d+)-\d+$/)?.[1] ?? `name:${r.name}`;
+    bySlot.set(key, bySlot.get(key) || false || r.status === 'online');
+  }
+  const online = [...bySlot.values()].filter(Boolean).length;
+  return {
+    online,
+    expected:
+      Number.isInteger(slots) && /** @type {number} */ (slots) > 0 ? /** @type {number} */ (slots) : bySlot.size,
+    stale: regs.length - bySlot.size,
+  };
+}
+
+/** Pure: a fleet's health is down when runs wait with no runner, or fewer slots are online than it should have. */
+export const fleetIsDown = (/** @type {{noRunner?: boolean, online: number, expected: number}} */ h) =>
+  !!h.noRunner || h.online < h.expected;
+
 const median = (xs) => {
   if (!xs.length) return null;
   const s = xs.toSorted((a, b) => a - b);
@@ -89,7 +118,7 @@ export class Fleet {
     this.ciEmitted = {};
     this.dockerOk = true;
     this.githubError = null;
-    /** @type {Record<string, {online: number, expected: number}>} fleet → GitHub's registered runners with its label */
+    /** @type {Record<string, {online: number, expected: number, stale: number}>} fleet → its GitHub registrations, per slot */
     this.registered = {};
     /** @type {Record<string, number>} fleet → runner containers Docker has running */
     this.dockerUp = {};
@@ -98,11 +127,12 @@ export class Fleet {
   }
 
   /**
-   * Per repo: runners online / expected (GitHub's registered runners carrying the fleet's label; Docker's running
-   * containers when GitHub cannot be asked), how many are busy, how many runs wait, and `noRunner` when runs wait
-   * and no runner is online (red on the board, an alert to Zeus).
-   * @returns {Record<string, {fleet: string, online: number, expected: number, docker: number, busy: number,
-   *   queued: number, running: number, noRunner: boolean}>}
+   * Per repo: slots online / expected (GitHub's registrations carrying the fleet's label, folded per slot; Docker's
+   * running containers when GitHub cannot be asked), dead registrations GitHub still lists (`stale`, never red), how
+   * many are busy, how many runs wait, `noRunner` when runs wait and no runner is online, and `down` for either red case
+   * (red on the board, an alert to Zeus).
+   * @returns {Record<string, {fleet: string, online: number, expected: number, stale: number, docker: number,
+   *   busy: number, queued: number, running: number, noRunner: boolean, down: boolean}>}
    */
   health() {
     /** @type {Record<string, any>} */
@@ -112,7 +142,8 @@ export class Fleet {
         docker = this.dockerUp[f.fleet] ?? 0,
         c = this.ciEmitted[f.local] || { queued: 0, running: 0 };
       const online = reg ? reg.online : docker,
-        expected = reg ? reg.expected : docker;
+        expected = reg ? reg.expected : f.slots || docker,
+        stale = reg ? reg.stale : 0;
       if (!expected && !c.queued && !c.running) continue; // a fleet that does not exist here
       const busy = [...this.runners.values()].filter((r) => r.fleet === f.fleet && r.state === 'busy').length;
       out[f.local] = {
@@ -123,8 +154,10 @@ export class Fleet {
         busy,
         queued: c.queued,
         running: c.running,
+        stale,
         noRunner: c.queued > 0 && online === 0,
       };
+      out[f.local].down = fleetIsDown(out[f.local]);
     }
     return out;
   }
@@ -135,7 +168,7 @@ export class Fleet {
     const key = JSON.stringify(h);
     if (key === this.healthKey) return;
     this.healthKey = key;
-    const red = Object.entries(h).filter(([, v]) => v.noRunner || v.online < v.expected);
+    const red = Object.entries(h).filter(([, v]) => v.down);
     this.emit({
       type: 'fleet_health',
       fleets: h,
@@ -258,10 +291,7 @@ export class Fleet {
           try {
             const { runners } = await this.gh(`${repoPath(f.repo)}/actions/runners?per_page=100`);
             const mine = (runners || []).filter((r) => r.labels?.some((l) => l.name === f.label));
-            this.registered[f.fleet] = {
-              online: mine.filter((r) => r.status === 'online').length,
-              expected: mine.length,
-            };
+            this.registered[f.fleet] = foldRegistrations(mine, f.slots);
           } catch {
             delete this.registered[f.fleet]; // no admin read on this repo: Docker's count stands in
           }
