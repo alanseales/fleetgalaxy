@@ -177,7 +177,7 @@ progress::-moz-progress-bar { background: var(--bar, var(--warn)); border-radius
 @media (prefers-reduced-motion: reduce) { .waitCard, .waitCard .bell, .waitCard .bell::after { animation: none; } }
 .answer .stuck { color: #ffb3ba; font-weight: 400; font-size: 12px; }
 
-/* the disk card: green, amber under 50 GB, red under Zeus's 30 GB stop line */
+/* the disk card: green, amber under 50 GB, red under the orchestrator's 30 GB stop line */
 .answer [data-card='disk'] { --bar: var(--ok); }
 .answer [data-card='disk'].warn { --bar: var(--warn); }
 .answer [data-card='disk'].bad { --bar: var(--alert); }
@@ -197,7 +197,7 @@ dialog.detail button { font: inherit; font-size: 12px; color: var(--fg); backgro
   border-radius: 6px; padding: 4px 12px; cursor: pointer; }
 dialog.detail button:focus-visible { outline: 2px solid #38bdf8; outline-offset: 2px; }
 
-/* The four sections, each a card of its own (owner, 2026-12-13: they all looked alike): a coloured edge, a tint, an icon,
+/* The four sections, each a card of its own (they all looked alike): a coloured edge, a tint, an icon,
    its title in its colour and a line on what it is, and a bar shape of its own. Tints mix in oklab, toward transparent;
    the edge is a real border, so it stays in forced colours. */
 .sec { --c: var(--fg); position: relative; margin-block: 0 14px; border-radius: 10px; overflow: clip;
@@ -261,7 +261,7 @@ dialog.detail button:focus-visible { outline: 2px solid #38bdf8; outline-offset:
 /* the legend: what each section's shape means */
 .legend .key { display: inline-block; inline-size: 12px; block-size: 12px; border-radius: 3px; }
 
-/* the card headers (Alan, 2026-12-13): a real disclosure button on the title (aria-expanded), a drag handle, and up and
+/* the card headers: a real disclosure button on the title (aria-expanded), a drag handle, and up and
    down buttons for the keyboard. Every control is a 24px target at least. */
 .sechead button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer;
   min-inline-size: 24px; min-block-size: 24px; border-radius: 5px; }

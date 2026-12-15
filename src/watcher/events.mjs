@@ -1,7 +1,7 @@
 // @ts-check
 // The event log: a JSON Lines file (data/events.jsonl) plus an in-memory ring of the last 24 h, with listeners for
 // the live SSE stream. Lines are appended; trim() (at load and hourly) drops lines older than the ring, so the file
-// holds about a day. Nothing older is kept: the page shows no more than the ring (owner, 2026-12-11).
+// holds about a day. Nothing older is kept: the page shows no more than the ring.
 import fs from 'node:fs';
 import path from 'node:path';
 

@@ -1,7 +1,7 @@
 // B, the live local CI timeline: the pure part. Turns the watcher's event history and its current state into blocks
 // on one time axis, so the page only draws. No DOM here; test/ci-model.test.mjs runs it under node.
 //
-// What may appear (Zeus, 2026-12-07): session names, lanes, repos, branches, shas and times. Never a purpose, a
+// What may appear: session names, lanes, repos, branches, shas and times. Never a purpose, a
 // holder's note, a path or a command, so nothing below reads `what`, `holderNote`, `detail` or `dir`.
 
 export const BEFORE_MS = 3 * 3600_000; // the axis: three hours back …
@@ -43,7 +43,7 @@ export const laneNumbers = (ev) => lanesOf(ev).map((/** @type {any} */ l, /** @t
 
 /**
  * Every lane that has a track on the timeline: the lanes that exist now, then any lane since removed that still has
- * past blocks in view (Zeus, 2026-12-07: "keep past bars for a lane that was later removed").
+ * past blocks in view ("keep past bars for a lane that was later removed").
  * @param {Record<number, any[]>} hist @param {any} current
  * @returns {{lane: number, removed: boolean}[]}
  */
@@ -356,7 +356,7 @@ export function answers({ box, health, cpu, relay, now, fmtTime, orchestrator = 
     }
     const est = l.estimateMin ? ms(l.takenAt) + l.estimateMin * 60_000 : 0;
     const over = est && now > est;
-    // held but waiting on purpose (Zeus's waiting_on): said calmly, never idle, never bad
+    // held but waiting on purpose (the orchestrator's waiting_on): said calmly, never idle, never bad
     const idle = l.waitingOn ? ` · waiting on: ${l.waitingOn}` : l.idleSince ? ` · idle ${dur(now - ms(l.idleSince))}` : '';
     const done = est ? (over ? ` · ${dur(now - est)} over estimate` : ` · done ~${fmtTime(est)}`) : '';
     return {
@@ -524,7 +524,7 @@ export function cpuRuns(rows, start, end, cores, gapMs = 60_000) {
   return out;
 }
 
-export const DISK_STOP_GB = 30; // Zeus's line: under this, heavy runs stop and Zeus is told (owner, 2026-12-10)
+export const DISK_STOP_GB = 30; // The orchestrator's line: under this, heavy runs stop and the orchestrator is told
 export const DISK_WARN_GB = 50;
 /**
  * The disk card's reading: GB free and total (one decimal under 10 GB), and a level for its colour.
@@ -532,7 +532,7 @@ export const DISK_WARN_GB = 50;
  */
 export function diskReading(d) {
   if (!d || !Number.isFinite(d.freeBytes) || !Number.isFinite(d.totalBytes) || !d.totalBytes) return null;
-  const gb = (/** @type {number} */ b) => b / 2 ** 30; // df -g's unit, so the card and Zeus's df check read alike
+  const gb = (/** @type {number} */ b) => b / 2 ** 30; // df -g's unit, so the card and the orchestrator's df check read alike
   const free = gb(/** @type {number} */ (d.freeBytes));
   const total = gb(/** @type {number} */ (d.totalBytes));
   const fmt = (/** @type {number} */ g) => (g < 10 ? g.toFixed(1) : String(Math.floor(g)));
@@ -607,7 +607,7 @@ export function keepLabels(items, gap = 6) {
   });
 }
 
-// ---- the cards: their order, collapse state and one-line summaries (Alan, 2026-12-13) ----
+// ---- the cards: their order, collapse state and one-line summaries ----
 
 /** The chart's cards, in their default order. */
 export const CARD_IDS = ['cpu', 'test', 'locks', 'ci', 'push'];

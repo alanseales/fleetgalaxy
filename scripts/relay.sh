@@ -1,11 +1,11 @@
 #!/bin/sh
-# Zeus's alert feed, run as a Monitor in Zeus's session (since 2026-12-10): prints each new alert line and
+# The orchestrator's alert feed, run as a Monitor in the orchestrator's session (since 2026-12-10): prints each new alert line and
 # writes data/relay.json, {since, beat}, every 30 s so the board can say "watcher on since …" or "off since …".
 umask 077 # data/ names sessions and repos: alerts.jsonl and relay.json are owner-only
 cd "$(dirname "$0")/.." || exit 1
 mkdir -p data && touch data/alerts.jsonl
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-# A re-arm (Zeus restarts this every 30 min, a gap of up to about a minute) keeps the old "since" while the last beat is
+# A re-arm (the orchestrator restarts this every 30 min, a gap of up to about a minute) keeps the old "since" while the last beat is
 # under 120 s old, so the board does not say "on since" the restart. The old file is read before the loop rewrites it.
 if [ -f data/relay.json ]; then
   old=$(cat data/relay.json 2>/dev/null)

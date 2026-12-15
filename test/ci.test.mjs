@@ -7,8 +7,10 @@ import { Alerts, OVERRUN_GRACE_MS, RELEASE_WAIT_MS, STALE_REMIND_MS } from '../s
 import { FREE_WAIT_ALERT_MS } from '../src/watcher/box.mjs';
 import { busyCores, Cpu } from '../src/watcher/cpu.mjs';
 import {
+  containerSlot,
   Fleet,
   foldRegistrations,
+  namePattern,
   normFleet,
   ON_DEMAND_GRACE_MS,
   orgPath,
@@ -351,6 +353,53 @@ describe('org pools: one fleet serving several repos', () => {
     expect(runnerSlot('orb-local-1-1797')).toEqual({ fleet: 'orb', slot: 1 });
     expect(runnerSlot('GitHub Actions 12')).toBeNull();
     expect(runnerSlot(undefined)).toBeNull();
+  });
+
+  it("name templates: any naming scheme, set in settings, never one machine's", () => {
+    // the defaults: a runner named <fleet>-<slot>…, any labelled container, its slot its trailing number
+    expect(runnerSlot('build-2-mac', ['build'], '{fleet}-{slot}*')).toEqual({ fleet: 'build', slot: 2 });
+    expect(runnerSlot('build-x-2', ['build'], '{fleet}-{slot}*')).toEqual({ fleet: 'build-x', slot: 2 }); // not build's
+    expect(runnerSlot('build-x', ['build'], '{fleet}-{slot}*')).toBeNull();
+    expect(containerSlot('anything-7', 'build', '*{slot}')).toBe(7);
+    expect(containerSlot('no-number', 'build', '*{slot}')).toBeNull();
+    // the slot may come before the fleet; regex characters in a name or template are literal
+    expect(runnerSlot('r3.of.a+b', ['a+b'], 'r{slot}.of.{fleet}')).toEqual({ fleet: 'a+b', slot: 3 });
+    expect(runnerSlot('r3xofxa+b', ['a+b'], 'r{slot}.of.{fleet}')).toBeNull();
+    expect(runnerSlot('r3.of.aab', ['a+b'], 'r{slot}.of.{fleet}')?.fleet).toBe('aab'); // a+b is a name, not a pattern
+    // a sidecar carrying the fleet label is not a runner, and a container of another fleet is not this one's
+    expect(containerSlot('orb-ci-runner-2', 'orb', '{fleet}-ci-runner-{slot}')).toBe(2);
+    expect(containerSlot('orb-ci-dind-2', 'orb', '{fleet}-ci-runner-{slot}')).toBeNull();
+    expect(containerSlot('pool-orb-ci-runner-2', 'pool', '{fleet}-ci-runner-{slot}')).toBeNull();
+    // the longest known fleet wins; without a known fleet the template alone decides
+    expect(runnerSlot('pool-orb-1', ['pool', 'pool-orb'], '{fleet}-{slot}*')).toEqual({ fleet: 'pool-orb', slot: 1 });
+    expect(runnerSlot('pool-orb-1', [], '{fleet}-{slot}*')).toEqual({ fleet: 'pool-orb', slot: 1 });
+    expect(runnerSlot('pool-orb-1', ['pool', 'pool-orb'], '{fleet}*{slot}')?.fleet).toBe('pool-orb');
+    expect(containerSlot('aab-1', 'a+b', '{fleet}-{slot}')).toBeNull();
+    expect(namePattern('{fleet}-{slot}', 'x').source).toBe('^(?<fleet>x)-(?<slot>\\d+)$');
+  });
+
+  it('a labelled fleet settings do not list still shows, counted from Docker; its sidecar does not count', async () => {
+    const { dir, fleet } = make([]);
+    fleet.procs = {
+      dockerOk: true,
+      docker: async () => [
+        { id: 'a', name: 'side-ci-runner-1', fleet: 'side' },
+        { id: 'b', name: 'side-ci-runner-2', fleet: 'side' },
+        { id: 'c', name: 'side-ci-dind-1', fleet: 'side' },
+        { id: 'd', name: 'postgres', fleet: '' },
+      ],
+    };
+    await fleet.pollDocker();
+    expect(fleet.health()).toEqual({
+      side: expect.objectContaining({ fleet: 'side', online: 2, expected: 2, detected: true, down: false }),
+    });
+    expect(
+      fleet
+        .snapshot()
+        .runners.map((r) => r.name)
+        .sort(),
+    ).toEqual(['side-1', 'side-2']);
+    rmSync(dir, { recursive: true });
   });
 
   it('orgPath: a plain login only, so the token never goes to another API path', () => {

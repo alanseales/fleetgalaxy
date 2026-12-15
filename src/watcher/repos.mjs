@@ -103,7 +103,7 @@ export function loadRepoNames(file) {
 }
 
 /**
- * A holder with no registered session of its own (an in-process agent such as Zeus's Nimbus-P0) still works in a
+ * A holder with no registered session of its own (an in-process agent such as Nimbus-P0) still works in a
  * directory: ~/code/<Repo>-<first word of its name> (Orbit-nimbus) or a worktree named after it under
  * ~/code/<Repo>/.claude/worktrees/. The first match, or null. Read-only; cached a minute per name.
  * @param {string} name @param {{code?: string, now?: number}} [opts]

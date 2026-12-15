@@ -1,9 +1,9 @@
 // @ts-check
-// Pacing: is the fleet (or one session) throttled by Zeus, or parked until a usage window resets?
+// Pacing: is the fleet (or one session) throttled by the orchestrator, or parked until a usage window resets?
 // {"type":"pace","session":name|"*","state":"throttled"|"hold"|"stopped"|"normal","reason","until"?}
 // Source: the orchestrator log's "usage pacing: … action: down|up|hold|stop" lines (and HARD STOP /
-// stop threshold / "throttle <name>" / "<name>: hold"): what Zeus decided, nothing else. Emitted on
-// change per scope. Usage percentages alone never pace the fleet (owner, 2026-12-08: "ignore usage";
+// stop threshold / "throttle <name>" / "<name>: hold"): what the orchestrator decided, nothing else. Emitted on
+// change per scope. Usage percentages alone never pace the fleet ("ignore usage";
 // accounts are switched instead), so the claude-usage reading is shown on the HUD and stops there.
 import { redactString } from '../redact.mjs';
 

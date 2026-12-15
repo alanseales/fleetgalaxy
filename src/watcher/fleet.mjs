@@ -21,8 +21,8 @@ const RESULT = /** @type {Record<string, string>} */ ({
  * Pure: a runnerFleets entry in one shape. A REPO fleet (`repo`, `label`, `local`) registers at one repo and serves
  * it. An ORG POOL (`org`, `serves: [{repo, label, local}]`) registers at the organisation and takes jobs from every
  * repo it serves, so it has no repo of its own: its health is keyed by its fleet name. Its registrations are the
- * org's runners named `<fleet>-local-<slot>-<epoch>`, anchored at both ends, because fleet `pool` must not count a
- * `pool-calpa-local-…` runner. @param {any} f
+ * org's runners whose names carry its fleet (settings: runnerName), matched whole, because fleet `pool` must not count
+ * a `pool-orb-…` runner. @param {any} f
  * @returns {{fleet: string, key: string, local: string|null, org: string|null, repo: string|null, label: string|null,
  *   slots?: number, onDemand: boolean, serves: {repo: string, label: string, local: string}[]}}
  */
@@ -61,10 +61,53 @@ export function queueRepos(fleets) {
   return [...out.values()];
 }
 
-/** Pure: the fleet and slot a runner name carries, `<fleet>-local-<slot>-<epoch>`. @param {unknown} name */
-export function runnerSlot(name) {
-  const m = String(name ?? '').match(/^(.+)-local-(\d+)-\d+$/);
-  return m ? { fleet: m[1], slot: Number(m[2]) } : null;
+const escapeRe = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Pure: a name template (settings: runnerName, runnerContainerName) as an anchored RegExp. `{fleet}` is the fleet's
+ * name, literally when one is given, else any text; `{slot}` is the slot number; `*` is any text. Named groups
+ * `fleet` and `slot` hold what matched; each token counts once. @param {string} template @param {string} [fleet]
+ */
+export function namePattern(template, fleet) {
+  let re = '^';
+  const seen = new Set();
+  for (const p of String(template).split(/(\{fleet\}|\{slot\}|\*)/)) {
+    if (p === '{fleet}' && !seen.has(p)) re += `(?<fleet>${fleet === undefined ? '.+' : escapeRe(fleet)})`;
+    else if (p === '{slot}' && !seen.has(p)) re += '(?<slot>\\d+)';
+    else if (p === '*') re += '.*';
+    else re += escapeRe(p);
+    seen.add(p);
+  }
+  return new RegExp(`${re}$`);
+}
+
+/** Pure: the fleet and slot a name carries, by a template. @param {string} template @param {string} [fleet] */
+function matchName(name, template, fleet) {
+  const g = String(name ?? '').match(namePattern(template, fleet))?.groups;
+  return g?.slot === undefined ? null : { fleet: g.fleet ?? fleet ?? '', slot: Number(g.slot) };
+}
+
+/**
+ * Pure: the fleet and slot a GitHub runner's name carries (settings: runnerName). The known fleets are tried first,
+ * longest name first, each as a literal, so `pool` never claims a `pool-orb` runner; then any fleet.
+ * @param {unknown} name @param {string[]} [fleets] @param {string} [template]
+ */
+export function runnerSlot(name, fleets = [], template = SETTINGS.runnerName) {
+  for (const f of [...fleets].sort((a, b) => b.length - a.length)) {
+    const m = matchName(name, template, f);
+    if (m) return m;
+  }
+  const m = matchName(name, template);
+  return m?.fleet ? m : null;
+}
+
+/**
+ * Pure: the slot a runner container's name carries for its fleet (settings: runnerContainerName), or null when the
+ * container is not a runner: a sidecar (a Docker-in-Docker daemon, a cache) may carry the same fleet label.
+ * @param {string} name @param {string} fleet @param {string} [template]
+ */
+export function containerSlot(name, fleet, template = SETTINGS.runnerContainerName) {
+  return matchName(name, template, fleet)?.slot ?? null;
 }
 
 // fleet → where it registers → the repos it serves (settings: runnerFleets).
@@ -90,18 +133,20 @@ export function orgPath(org) {
 
 /**
  * Pure: a fleet's GitHub registrations folded per slot. A restarted container registers again under a new suffix
- * (`bds-local-3-1797183530`) and GitHub keeps the dead one listed, offline, for up to a day, so counting registrations
+ * (`orb-local-3-1797183530`) and GitHub keeps the dead one listed, offline, for up to a day, so counting registrations
  * would call a healthy fleet "4 / 8 online". A slot is online when any registration for it is; the extra
  * registrations of a slot are `stale`. `slots` is the fleet's configured size (settings: runnerFleets[].slots); without
  * it, the slots GitHub has seen stand in, which cannot notice a slot whose last registration GitHub already dropped.
  * @param {{name?: string, status?: string}[]} regs registrations carrying the fleet's label @param {number} [slots]
+ * @param {(name: string | undefined) => number | null | undefined} [slotOf] the slot a registration's name carries
  * @returns {{online: number, expected: number, stale: number}}
  */
-export function foldRegistrations(regs, slots) {
+export function foldRegistrations(regs, slots, slotOf = (/** @type {any} */ n) => runnerSlot(n)?.slot) {
   /** @type {Map<string, boolean>} slot key → any registration online */
   const bySlot = new Map();
   for (const r of regs) {
-    const key = r.name?.match(/-(\d+)-\d+$/)?.[1] ?? `name:${r.name}`;
+    const slot = slotOf(r.name);
+    const key = slot === undefined || slot === null ? `name:${r.name}` : `slot:${slot}`;
     bySlot.set(key, bySlot.get(key) || false || r.status === 'online');
   }
   const online = [...bySlot.values()].filter(Boolean).length;
@@ -201,14 +246,20 @@ export class Fleet {
    * Per fleet, keyed by its repo (an org pool: by its fleet name): slots online / expected (GitHub's registrations carrying the fleet's label, folded per slot; Docker's
    * running containers when GitHub cannot be asked), dead registrations GitHub still lists (`stale`, never red), how
    * many are busy, how many runs wait, `noRunner` when runs wait and no runner is online, and `down` for either red case
-   * (red on the board, an alert to Zeus).
+   * (red on the board, an alert to the orchestrator).
    * @returns {Record<string, {fleet: string, online: number, expected: number, stale: number, docker: number,
    *   busy: number, queued: number, running: number, noRunner: boolean, down: boolean}>}
    */
   health() {
     /** @type {Record<string, any>} */
     const out = {};
-    for (const f of this.fleets) {
+    // A fleet's labelled runner containers show up here even when settings do not name it (detected): its health is
+    // Docker's count alone, since nothing says which repo it serves or how many slots it should have.
+    const configured = new Set(this.fleets.map((f) => f.fleet));
+    const detected = Object.keys(this.dockerUp)
+      .filter((fl) => !configured.has(fl))
+      .map((fl) => ({ ...normFleet({ fleet: fl, org: '-', serves: [] }), org: null, detected: true }));
+    for (const f of [...this.fleets, ...detected]) {
       const reg = this.registered[f.fleet],
         docker = this.dockerUp[f.fleet] ?? 0,
         c = { queued: 0, running: 0 };
@@ -232,10 +283,16 @@ export class Fleet {
         stale,
         noRunner: this.noRunnerNow(f, c.queued > 0 && online === 0),
         ...(f.onDemand ? { onDemand: true } : {}),
+        ...('detected' in f ? { detected: true } : {}),
       };
       out[f.key].down = fleetIsDown(out[f.key]);
     }
     return out;
+  }
+
+  /** The fleet and slot a GitHub runner's name carries, trying the fleets known here first. @param {unknown} name */
+  slotOf(name) {
+    return runnerSlot(name, [...new Set([...this.fleets.map((f) => f.fleet), ...Object.keys(this.dockerUp)])]);
   }
 
   /** Runs waiting with none online: at once for a fleet always up, after ON_DEMAND_GRACE_MS for an on-demand one. */
@@ -335,7 +392,7 @@ export class Fleet {
    * @param {any} j a GitHub job @param {{runId: number, workflow: string}} run @param {{labels: string[]}} q
    */
   historyEntry(j, run, q) {
-    const rs = runnerSlot(j.runner_name);
+    const rs = this.slotOf(j.runner_name);
     const label = q.labels.find((l) => j.labels?.includes(l));
     return {
       fleet: rs?.fleet ?? this.fleets.find((f) => f.serves.some((s) => s.label === label))?.fleet ?? label,
@@ -374,12 +431,12 @@ export class Fleet {
     try {
       if (f.org) {
         const { runners } = await this.gh(`${orgPath(f.org)}/actions/runners?per_page=100`);
-        const mine = (runners || []).filter((r) => runnerSlot(r.name)?.fleet === f.fleet);
-        this.registered[f.fleet] = foldRegistrations(mine, f.slots);
+        const mine = (runners || []).filter((r) => this.slotOf(r.name)?.fleet === f.fleet);
+        this.registered[f.fleet] = foldRegistrations(mine, f.slots, (n) => this.slotOf(n)?.slot);
       } else {
         const { runners } = await this.gh(`${repoPath(/** @type {string} */ (f.repo))}/actions/runners?per_page=100`);
         const mine = (runners || []).filter((r) => r.labels?.some((l) => l.name === f.label));
-        this.registered[f.fleet] = foldRegistrations(mine, f.slots);
+        this.registered[f.fleet] = foldRegistrations(mine, f.slots, (n) => this.slotOf(n)?.slot);
       }
     } catch {
       delete this.registered[f.fleet]; // no admin read on this repo or org: Docker's count stands in
@@ -477,7 +534,7 @@ export class Fleet {
 
   async pollDocker() {
     if (!this.procs) return;
-    const containers = (await this.procs.docker()).filter((c) => /-ci-runner-\d+$/.test(c.name) && c.fleet);
+    const containers = (await this.procs.docker()).filter((c) => c.fleet && containerSlot(c.name, c.fleet) !== null);
     this.dockerOk = this.procs.dockerOk;
     if (!this.dockerOk) return;
     const now = this.now();
@@ -485,7 +542,7 @@ export class Fleet {
     this.dockerUp = {};
     for (const c of containers) this.dockerUp[c.fleet] = (this.dockerUp[c.fleet] || 0) + 1;
     for (const c of containers) {
-      const slot = Number(c.name.match(/-(\d+)$/)?.[1]);
+      const slot = /** @type {number} */ (containerSlot(c.name, c.fleet));
       const name = `${c.fleet}-${slot}`;
       live.add(name);
       const job = this.githubJobOnSlot(c.fleet, slot);
@@ -545,7 +602,7 @@ export class Fleet {
       for (const r of runs || []) {
         for (const j of r.jobs || []) {
           if (j.status !== 'in_progress') continue;
-          const rs = runnerSlot(j.runner_name);
+          const rs = this.slotOf(j.runner_name);
           if (rs && rs.fleet === fleet && rs.slot === slot)
             return { ...j, runId: r.runId, branch: r.branch, attempt: r.attempt, repo: local };
         }
@@ -573,7 +630,7 @@ export class Fleet {
     r.startedAt = busy ? state.startedAt : undefined;
     r.runId = busy ? state.runId : undefined;
     r.branch = busy && typeof state.branch === 'string' ? state.branch : undefined;
-    // a re-run says so (Zeus, 2026-12-07: one busy runner among idle ones should explain itself)
+    // a re-run says so (one busy runner among idle ones should explain itself)
     r.attempt = busy && Number(state.attempt) > 1 ? Number(state.attempt) : undefined;
     const startedMs = busy ? new Date(state.startedAt).getTime() : now;
     const typical = busy ? this.typicalFor(fleet, state.job) : 0;

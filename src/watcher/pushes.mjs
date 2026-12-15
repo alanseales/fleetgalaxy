@@ -1,5 +1,5 @@
 // @ts-check
-// Pushes as ships (Zeus for Sam, 2026-12-07): a session (planet) pushes a branch (berth) to a remote repo (dock).
+// Pushes as ships: a session (planet) pushes a branch (berth) to a remote repo (dock).
 // Seen from the process table, which is read every 10 s, so a push that is over in under 10 s may not be seen.
 // While a `git push` runs, the gate steps under it (lefthook, vitest, tsc, terraform…) are its stages; when it exits,
 // the remote-tracking ref says how it ended: it moved to the pushed sha → docked; it did not → turned back, at the

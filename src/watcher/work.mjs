@@ -1,5 +1,5 @@
 // @ts-check
-// Is a lane holder working when no test process runs? (Zeus, 2026-12-07: "The rule 'no test process for 2 min'
+// Is a lane holder working when no test process runs? ("The rule 'no test process for 2 min'
 // fires on a builder who is editing or committing.") A lane is active while ANY of: a holder process runs (box.mjs),
 // a file under one of the holder's worktrees changed recently, a git commit landed in one, or the lane has waiting_on.
 // This module answers the middle two by reading mtimes only: it never opens a file under a worktree, never runs git,
@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-/** Never walked: dependencies, build output, caches and git's own store (Zeus: "excluding node_modules, .next, .git objects"). */
+/** Never walked: dependencies, build output, caches and git's own store . */
 export const SKIP_DIRS = new Set([
   'node_modules',
   '.next',
@@ -132,7 +132,7 @@ export function cwdsOfPids(pids) {
 /**
  * The Claude Code session each process was started by, from the CLAUDE_PID its environment carries, in one ps call.
  * Only that one number is read out of the environment; nothing else in it is kept or returned. A run a session
- * started in the background is reparented to launchd and so is in no session's tree (Zeus, 2026-12-09: a push run
+ * started in the background is reparented to launchd and so is in no session's tree (a push run
  * from a scratchpad script, a lefthook pre-commit), but it still carries the session's pid.
  * @param {number[]} pids @returns {Map<number, number>}
  */

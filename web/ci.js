@@ -77,7 +77,7 @@ const S = {
 };
 window.__ci = Object.assign(S, { growSmoothly }); // for the e2e test
 
-// The cards' order and which are collapsed, kept in this browser (Alan, 2026-12-13). Storage may be off: then they
+// The cards' order and which are collapsed, kept in this browser. Storage may be off: then they
 // last as long as the page.
 const PREFS_KEY = 'fleetgalaxy.ci.cards';
 const prefs = readCardPrefs((() => {
@@ -375,7 +375,7 @@ function render() {
       { class: 'overlay', 'aria-hidden': 'true' },
       h('div', { class: 'past', style: { '--a': `${P(now)}%` } }),
       ...hours.map((t) => h('div', { class: 'hr', style: { '--a': `${P(t)}%` } })),
-      // when the number of lanes changed (Zeus, 2026-12-07): a line down the test box, "2 → 3 lanes" on the axis
+      // when the number of lanes changed: a line down the test box, "2 → 3 lanes" on the axis
       ...(withChanges ? changes.map((c) => h('div', { class: 'lanes-changed', style: { '--a': `${P(c.at)}%` } })) : []),
       h('div', { class: 'now', style: { '--a': `${P(now)}%` } }),
     );
@@ -624,7 +624,7 @@ function render() {
     });
   }
 
-  // the processor, its own card (Alan, 2026-12-13): runner CI and Docker builds load the machine but are not lanes
+  // the processor, its own card: runner CI and Docker builds load the machine but are not lanes
   const cores = cpuNow?.cores || 12;
   const ceiling = 12;
   const NS = 'http://www.w3.org/2000/svg';

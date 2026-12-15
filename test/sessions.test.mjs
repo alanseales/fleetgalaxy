@@ -332,6 +332,20 @@ describe('SessionTracker names and recipients', () => {
     });
     expect(tail[1]).toMatchObject({ type: 'session_seen', from: 'Michael', summary: 'renamed from Mike' });
   });
+  it('resolves a recipient whose socket is in any directory, not only the default one', () => {
+    const send = assistantLine('2026-10-26T14:00:05Z', [
+      { type: 'tool_use', id: 't1', name: 'SendMessage', input: { to: 'uds:/run/u/socks/200.sock', summary: 'hi' } },
+    ]);
+    const h = harness({
+      entries: [
+        entry(100, 'Zeus', '/x/code/Orbit', 'sid-a', { socket: '/run/u/socks/100.sock' }),
+        entry(200, 'Mike', '/x/code/Orbit', 'sid-b', { socket: '/run/u/socks/200.sock' }),
+      ],
+      transcripts: { 'sid-a': [send] },
+    });
+    h.t.tick();
+    expect(h.events.find((e) => e.type === 'message')).toMatchObject({ from: 'Zeus', to: 'Mike' });
+  });
   it('takes a name from a ListAgents result, never from another tool that prints the same words', () => {
     const use = (id, name) => assistantLine('2026-10-26T14:00:05Z', [{ type: 'tool_use', id, name, input: {} }]);
     const result = (id, text) => ({

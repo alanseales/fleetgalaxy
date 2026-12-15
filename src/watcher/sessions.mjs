@@ -19,7 +19,7 @@ const TOKEN_WINDOW_MS = 24 * 3600_000;
 // resumable by one message: a write brings it straight back, quietly). Top-level sessions never time out this way:
 // idle is a status, not a death.
 const SUBAGENT_SILENT_MS = 60 * 60_000;
-// Zeus, 2026-10-27 02:55 EDT: his six idle teammates read dead. An in-process teammate (meta taskKind
+// Six idle teammates once read dead. An in-process teammate (meta taskKind
 // in_process_teammate) is not a one-shot Task: it parks between turns, sometimes for a day. It lives while it is a
 // member of its team (~/.claude/teams/<teamName>/config.json `members`, which is exactly what ListAgents shows) and
 // its parent session lives; transcript silence never ends it. Leaving `members` ends it; an unreadable config reads as
@@ -29,7 +29,7 @@ const STOP_FLUSH_MS = 60_000;
 const DEDUPE_MS = 10_000;
 const BUSY_GRACE_MS = 120_000; // a heuristic prompt needs the registry to have stopped saying busy this long ago
 const KEEP_GONE_MS = 24 * 3600_000;
-// Zeus, 2026-10-27 10:55Z: a subagent's status is never left for a consumer to infer. The page's own rules: a subagent
+// A subagent's status is never left for a consumer to infer. The page's own rules: a subagent
 // silent 30 min is parked (counted, never bright), one that wrote within 120 s is busy (it feeds its cloud's glow).
 export const SUBAGENT_PARKED_MS = 30 * 60_000;
 export const SUBAGENT_BUSY_MS = 120_000;
@@ -401,9 +401,9 @@ export class SessionTracker {
   /** @param {string} name */
   /**
    * The registered spelling of a claimed session name: itself when a session has exactly that name, else the one
-   * session (a live one first) whose name differs only in case or in its separators, else null. `zeus` is Zeus and
-   * `Lumen-Camera` is Lumen Camera (a lane file cannot hold the space a registered name may have; Zeus, 2026-12-09:
-   * three Lumen lanes alerted stale while their hooks ran, because their holder matched no session); nothing fuzzier.
+   * session (a live one first) whose name differs only in case or in its separators, else null. `orbit` is Orbit and
+   * `Lumen-Camera` is Lumen Camera (a lane file cannot hold the space a registered name may have, and a holder that
+   * matched no session once read stale while its hooks ran); nothing fuzzier.
    * @param {string} claimed
    * @returns {string|null}
    */
@@ -981,7 +981,8 @@ export class SessionTracker {
       case 'send': {
         let to = o.to || '';
         if ((to === 'main' || to === 'team-lead') && s.parentName) to = s.parentName;
-        else if (/^(uds:)?\/tmp\/cc-socks\//.test(to)) {
+        else if (/^(uds:)?\/.+\.sock$/.test(to)) {
+          // a peer's socket, wherever its socket directory is (settings: socksDir)
           const sock = to.replace(/^uds:/, '');
           to = this.sessions.get(`sock:${sock}`)?.name || this.nameBySocket.get(sock) || to;
         } else if (/^a[0-9a-f]{8,}$/i.test(to) && this.nameByAgentId.has(to))
@@ -1236,8 +1237,8 @@ export class SessionTracker {
   /**
    * A Bash call on a top-level session's OWN transcript with no result for 20 s and NO matching process is a prompt
    * the terminal is holding (a permission or a hook confirmation). Subagents never count, for themselves or their
-   * parent: a stopped subagent's dangling tool_use stays pending forever (2026-10-26 23:30 EDT, galaxy-live's
-   * `python3 - <<'EOF'` showed as Zeus's needs-input although Zeus runs in bypassPermissions). It clears on the
+   * parent: a stopped subagent's dangling tool_use stays pending forever (a
+   * subagent's `python3 - <<'EOF'` once showed as its parent's needs-input although the parent ran in bypassPermissions). It clears on the
    * tool_result, when the process appears, or when promptPossible turns false.
    */
   evaluatePendingTools(now) {

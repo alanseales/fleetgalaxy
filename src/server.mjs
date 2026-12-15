@@ -23,8 +23,8 @@ const MIME = {
 };
 
 /**
- * Free and total space on the boot volume, in bytes: the same "Avail" `df -g /` reads, so the CI page and Zeus's
- * 30 GB stop line agree (owner, 2026-12-10). Numbers only.
+ * Free and total space on the boot volume, in bytes: the same "Avail" `df -g /` reads, so the CI page and the orchestrator's
+ * 30 GB stop line agree. Numbers only.
  * @param {(p: string) => { bavail: number|bigint, blocks: number|bigint, bsize: number|bigint }} [statfs]
  */
 export function diskSpace(statfs = fs.statfsSync) {

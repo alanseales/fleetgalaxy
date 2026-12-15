@@ -34,6 +34,8 @@ const home = (p) => (typeof p === 'string' && p.startsWith('~/') ? path.join(os.
  *   socksDir: string,
  *   runnerHistorySeed: string | null,
  *   runnerContainerLabel: string,
+ *   runnerContainerName: string,
+ *   runnerName: string,
  *   runnerFleets: FleetDef[],
  * }} Settings
  */
@@ -47,6 +49,8 @@ export const DEFAULTS = {
   socksDir: '/tmp/cc-socks',
   runnerHistorySeed: null,
   runnerContainerLabel: 'fleetgalaxy.fleet',
+  runnerContainerName: '*{slot}',
+  runnerName: '{fleet}-{slot}*',
   runnerFleets: [],
 };
 

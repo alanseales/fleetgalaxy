@@ -1,13 +1,13 @@
 // @ts-check
-// Alerts for Zeus (Zeus for Sam, 2026-12-07). FleetGalaxy cannot message anyone itself: each alert is one line
-// appended to data/alerts.jsonl and one `alert` event; Zeus tails the file itself with scripts/relay.sh as a Monitor
+// Alerts for the orchestrator. FleetGalaxy cannot message anyone itself: each alert is one line
+// appended to data/alerts.jsonl and one `alert` event; the orchestrator tails the file itself with scripts/relay.sh as a Monitor
 // (since 2026-12-10; the FleetGalaxy session relayed it before). Never to a holder, and nothing here writes to the lock directory.
 //
 // One alert per episode, never one per tick:
 //   stale        a held lane with no activity (process, edit, commit) for STALE_AFTER_MS; one reminder STALE_REMIND_MS later.
-//                Zeus's own hold never alerts stale unless someone is in line behind it
+//                The orchestrator's own hold never alerts stale unless someone is in line behind it
 //   overrun      a holder past its estimate by OVERRUN_GRACE_MS, once per take
-//   released     a holder cut its sentence and Zeus has not reassigned for RELEASE_WAIT_MS while somebody waits
+//   released     a holder cut its sentence and the orchestrator has not reassigned for RELEASE_WAIT_MS while somebody waits
 //   free-wait    a lane free for FREE_WAIT_ALERT_MS while somebody who could take it is in line (a waiter stuck at a
 //                prompt only the user can answer cannot, so it does not count)
 //   no-runner    a repo with runs queued and no runner online
@@ -23,7 +23,7 @@ import { writePrivate } from './events.mjs';
 export const STALE_REMIND_MS = 10 * 60_000;
 export const OVERRUN_GRACE_MS = 10 * 60_000;
 export const RELEASE_WAIT_MS = 3 * 60_000;
-export const DISAGREE_ALERT_MS = 60_000; // Zeus writes both files in one step: a brief gap between them is not news
+export const DISAGREE_ALERT_MS = 60_000; // The orchestrator writes both files in one step: a brief gap between them is not news
 export const CARRY_MS = 60 * 60_000; // how far back a restart looks for episodes it already alerted
 /** data/alerts.jsonl keeps a day, and never more than this many lines: it is trimmed at every start. */
 export const ALERTS_KEEP_MS = 24 * 3600_000;
@@ -162,8 +162,8 @@ export class Alerts {
           });
       } else if (l.held && l.holder) {
         const taken = Date.parse(l.takenAt);
-        // Zeus's own hold is deliberate (CI it is watching, a run line it clears by hand): no stale alert for it unless
-        // someone is in line behind it (Zeus, 2026-12-10)
+        // The orchestrator's own hold is deliberate (CI it is watching, a run line it clears by hand): no stale alert for it unless
+        // someone is in line behind it
         const ownHold = l.holder === SETTINGS.orchestrator && !waiting;
         if (l.stale && l.stale !== 'ok' && l.idleSince && !ownHold) {
           const idle = now - Date.parse(l.idleSince);
@@ -176,10 +176,10 @@ export class Alerts {
               heldMs: now - taken,
               idleMs: idle,
               lastRun: l.lastRun?.tool || null,
-              // a run line is Zeus's own note of runner load, cleared by hand when the run is reported done: no runner
-              // job here for 3 min means it is over and only the line is left (Zeus, 2026-12-09)
+              // a run line is the orchestrator's own note of runner load, cleared by hand when the run is reported done: no runner
+              // job here for 3 min means it is over and only the line is left
               text: ciTarget(l.holder, '')?.runId
-                ? `lane ${lane}: ${l.holder} is stale, Zeus to clear: no runner job on this Mac for ${mmss(idle)}${waiting ? `; ${waiting} in line` : ''}`
+                ? `lane ${lane}: ${l.holder} is stale, ${SETTINGS.orchestrator} to clear: no runner job on this Mac for ${mmss(idle)}${waiting ? `; ${waiting} in line` : ''}`
                 : `lane ${lane} looks stale: HELD by ${l.holder} for ${mmss(now - taken)}, no activity (process, edit or commit) for ${mmss(idle)}${l.lastRun ? ` (last: ${l.lastRun.tool})` : ' (none seen yet)'}${waiting ? `; ${waiting} in line` : ''}`,
             },
             STALE_REMIND_MS,

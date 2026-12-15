@@ -196,7 +196,7 @@ export class Watcher {
 }
 
 /**
- * Who's relaying alerts to Zeus: the FleetGalaxy session's relay writes {since, beat} every 30 s. Off after 120 s: Zeus
+ * Who's relaying alerts to the orchestrator: scripts/relay.sh, run by the session watching, writes {since, beat} every 30 s. Off after 120 s: the orchestrator
  * re-arms the relay every 30 minutes with a gap of up to about a minute, which must not read as off.
  */
 export const RELAY_STALE_MS = 120_000;

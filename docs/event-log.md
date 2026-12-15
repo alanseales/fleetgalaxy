@@ -132,7 +132,7 @@ collectors (see the README's **Runners & Box** section).
   the fleet repo it serves, `etaMs` the remaining time estimated from
   `history.json` (median of past durations for that fleet + job). `from`
   is optional: the session whose push started the job, when the watcher
-  can attribute it (Zeus's orchestrator log names pushers); it is what
+  can attribute it (the orchestrator's log names pushers); it is what
   lets the UI draw a ray from the session to its runner.
 - **`surface`** — a session took or released control of a *surface*:
   anything it drives from outside its own process. A browser tab, an iOS
@@ -174,8 +174,7 @@ collectors (see the README's **Runners & Box** section).
   the shape `{"type":"browser","session","state","browser":{kind,profile,tabId?,url?,title?}}`.
   Readers accept both for one release and map `profile → name`,
   `title → detail`, `url → host` (the url host), `tabId → id`.
-- **`box`** — the local test box, which has **any number of lanes** (two
-  since 2026-11-16, three since 2026-12-07). `laneCount` is how many: Zeus's
+- **`box`** — the local test box, which has **any number of lanes**. `laneCount` is how many: the orchestrator's
   sidecar `owner.json` field `lane_count`, re-read every tick, else the highest
   lane file present (at least two). It can go up or down between events;
   `laneCountChanged` (`{from, to, at}`) is the last change, when there was one.
@@ -224,19 +223,21 @@ collectors (see the README's **Runners & Box** section).
   `GitHub Actions run <id>` itself counts while that run is queued or running
   or a `Runner.Worker` runs on this Mac), or the lane's
   `waitingOn`; a lane in env prep or waiting on purpose is never stale.
-- **`alert`** — something Zeus should act on (`src/watcher/alerts.mjs`), one
+- **`alert`** — something the orchestrator should act on (`src/watcher/alerts.mjs`), one
   per episode: `kind` is `stale`, `overrun`, `released`, `free-wait` or
   `no-runner`, with `lane`, `holder`, `repo`, durations in ms, `key` (the
   episode) and `text`; `reminder: true` on the one reminder of a stale lane.
-  A stale lane held by a `GitHub Actions run <id>` line (Zeus's hand-written
-  note of runner load) reads "stale, Zeus to clear", not "HELD by".
+  A stale lane held by a `GitHub Actions run <id>` line (the orchestrator's hand-written
+  note of runner load) reads "stale, <orchestrator> to clear", not "HELD by".
   Also appended to `data/alerts.jsonl`. Never a purpose, a path or a command.
 - **`fleet_health`** — runner fleet health per fleet, whenever it changes:
   `fleets` maps a repo fleet's repo, or an org pool's fleet name, to `{fleet,
   online, expected, stale, docker, busy, queued, running, noRunner, down}`. A
-  pool's `queued` and `running` add up every repo it serves. Only the fleets in
-  `runnerFleets` are listed: a retired fleet is removed from the settings, and
-  its leftover state is never read. An `onDemand` fleet carries `onDemand:
+  pool's `queued` and `running` add up every repo it serves. The fleets in
+  `runnerFleets` are listed, plus any fleet whose labelled runner containers
+  are running though the settings do not name it: that one carries `detected:
+  true` and is counted from Docker alone. A retired fleet is removed from the
+  settings and its containers stopped; its leftover state is never read. An `onDemand` fleet carries `onDemand:
   true`: fewer slots online than expected is normal for it, and it is `down`
   only when runs have waited 5 min with no runner online. `online` / `expected` count slots, not
   registrations: a restarted container registers again under a new suffix while
@@ -274,7 +275,7 @@ collectors (see the README's **Runners & Box** section).
   orchestrator log). A reader keeps the four sources separately per lane and
   merges them for display; events are emitted on change only.
 - **`pace`** — pacing: a session, or the whole fleet (`"*"`), is throttled by
-  Zeus or parked until a usage window resets.
+  the orchestrator or parked until a usage window resets.
 
   ```json
   {"ts": "…", "type": "pace", "session": "*", "state": "throttled",
@@ -282,14 +283,14 @@ collectors (see the README's **Runners & Box** section).
   {"ts": "…", "type": "pace", "session": "Mike", "state": "hold", "reason": "Mike: hold until reset"}
   ```
 
-  `state` is `throttled` (Zeus's decision: still working, at reduced pace),
+  `state` is `throttled` (the orchestrator's decision: still working, at reduced pace),
   `hold` or `stopped` (parked by the quota until `until`), or `normal`
   (recovery). Sources: the orchestrator log's `usage pacing: … action:
   down|up|hold|stop` lines (`down` → throttled until the session-window reset
   named in the line; `stop` / `HARD STOP` / `stop threshold` → stopped until
   the weekly reset; `up` / `hold` → normal), per-session `throttle <name>` and
   `<name>: hold` lines. A usage percentage alone never paces the fleet
-  (owner, 2026-12-08: ignore usage); the usage daemon's reading only feeds the
+  (usage alone never throttles); the usage daemon's reading only feeds the
   HUD quota meter. Emitted on change per scope; a scope that was
   never anything but normal is never announced.
 - **`ci`** — the CI line of one repo, counted from GitHub's queued and
@@ -313,4 +314,4 @@ collectors (see the README's **Runners & Box** section).
   its first status write, the registry carries no `status`, so `session_seen`
   and `/api/state` pass `undefined` through and the closed set above does not
   hold for that window. Planned fix (not landed): coalesce a missing registry
-  status to `starting` (or `idle`), planned with Zeus first.
+  status to `starting` (or `idle`), planned with the orchestrator first.

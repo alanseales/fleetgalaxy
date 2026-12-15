@@ -4,8 +4,7 @@
 // Each lane file is lstat'ed every tick (cheap) and at most its first 4 KB read; ps and docker run at most once per
 // 10 s, lsof at most once per 10 s. A box event is emitted only when something changed, and never more than once per 5 s.
 //
-// The box has LANES, as many as Zeus says (owner, 2026-11-16: two; 2026-12-07: "start a 3rd lane and make sure
-// FleetGalaxy takes that into account being able to dynamically update when/if we add more or less"). The sidecar's
+// The box has LANES, as many as the orchestrator says, and the count may change while FleetGalaxy runs. The sidecar's
 // `lane_count` is the authority and is re-read every tick, so a lane appears or disappears with no restart; without a
 // sidecar the count is the highest lane file present, at least two. The lock directory exists permanently and each
 // lane is one file in it: lane 1 is <lock>/owner, lane N is <lock>/owner-N. A lane is FREE when its file is
@@ -18,12 +17,12 @@
 // lane whose text names nobody readable says "holder unknown". Nothing is inferred from timing or from who is
 // running tests nearby (an unrelated suite starting the same second once named the wrong session), and a directory
 // with no claim in it is free, not "held by somebody". The claimed name is matched to a registered session without
-// regard to case (`zeus:` is Zeus), so the holder's star, activity and queue entry are the session's own.
-// Zeus writes lane 1 as one line of prose, `HELD by <name>: <what> (<estimate>); NEXT: …`, and beside it a JSON
-// sidecar, owner.json, in the same step (Zeus, 2026-12-07): {holder, what, since, estimate_min, purpose_kind
+// regard to case (`orbit:` is Orbit), so the holder's star, activity and queue entry are the session's own.
+// The orchestrator writes lane 1 as one line of prose, `HELD by <name>: <what> (<estimate>); NEXT: …`, and beside it a JSON
+// sidecar, owner.json, in the same step: {holder, what, since, estimate_min, purpose_kind
 // ("run" | "env-prep"), queue[], dev_frozen, written_at}. The sidecar is preferred. Holders release by cutting their
 // own sentence out of the prose only, so a prose file written after the sidecar that no longer names that holder
-// means RELEASED: the lane is free and Zeus has not caught up yet. A prose file that starts `NEXT:` or `FREE` is free.
+// means RELEASED: the lane is free and the orchestrator has not caught up yet. A prose file that starts `NEXT:` or `FREE` is free.
 // "Held since" never moves while the same holder keeps the lane, however often the sentence is rewritten.
 // This module only ever READS the lane files. Taking and releasing one is scripts/box-lane.mjs.
 import fs from 'node:fs';
@@ -42,25 +41,25 @@ export const BOX_MIN_INTERVAL_MS = 5_000;
 export const LSOF_MIN_INTERVAL_MS = 10_000;
 /** Lanes are counted, never assumed; this bounds a sidecar that says something absurd. */
 export const MAX_LANES = 16;
-/** With no sidecar to say, the box has at least this many lanes (the two-lane convention of 2026-11-16). */
+/** With no sidecar to say, the box has at least this many lanes. */
 export const DEFAULT_LANES = 2;
 /** A lane's file inside the lock directory: `owner` for lane 1, `owner-N` for lane N. @param {number} n */
 export const laneFileName = (n) => (n === 1 ? 'owner' : `owner-${n}`);
 export const PURPOSE_MAX = 80;
 /** How much of a lane file is ever read: a claim is one short line. */
 export const LANE_READ_MAX = 4096;
-/** Zeus's JSON sidecar for lane 1, beside its prose file. */
+/** The orchestrator's JSON sidecar for lane 1, beside its prose file. */
 export const SIDECAR = 'owner.json';
-/** Zeus writes the prose and the sidecar in one step; a prose file this much newer was written by someone else. */
+/** The orchestrator writes the prose and the sidecar in one step; a prose file this much newer was written by someone else. */
 export const SIDECAR_SKEW_MS = 5_000;
 /** What a holder's name may look like: the one charset every name shown or alerted on passes (lane, sidecar, pid). */
 export const HOLDER_NAME = /^[\w][\w .@/+-]{0,79}$/;
 /** @param {unknown} n */
 const holderName = (n) => (typeof n === 'string' && HOLDER_NAME.test(n) ? n : null);
 /** No holder process for this long: the lane is stale (warn); five times as long: bad. */
-/** A held lane with no activity (process, edit, commit) for this long is stale (Zeus, 2026-12-07: 3 min, was 2). */
+/** A held lane with no activity (process, edit, commit) for this long is stale (3 min, was 2). */
 export const STALE_AFTER_MS = 3 * 60_000;
-/** A take this young is never judged idle (Zeus, 2026-12-09: a push's pre-push suite runs 3-4 min, often unseen). */
+/** A take this young is never judged idle (a push's pre-push suite runs 3-4 min, often unseen). */
 export const TAKE_GRACE_MS = 5 * 60_000;
 /** How often a quiet holder's worktrees are checked for edits and commits. */
 export const WORK_SCAN_MS = 30_000;
@@ -68,7 +67,7 @@ export const WORK_SCAN_MS = 30_000;
 export const WORK_SCAN_AFTER_MS = 60_000;
 /** At most this many worktrees are remembered per take. */
 export const WORK_DIRS_MAX = 8;
-/** A lane free this long while somebody is in line: Zeus is told (owner, 2026-12-07: never again). */
+/** A lane free this long while somebody is in line: the orchestrator is told (never again). */
 export const FREE_WAIT_ALERT_MS = 3 * 60_000;
 
 /**
@@ -142,7 +141,7 @@ export function parseOwner(text) {
     }
   } else {
     const line = t.split('\n')[0];
-    // Zeus's prose: a queue with nobody holding is free, not held by somebody called NEXT
+    // The orchestrator's prose: a queue with nobody holding is free, not held by somebody called NEXT
     if (/^(?:NEXT|FREE|BOX FREE)\b/i.test(line)) return { name: null, pid: null, purpose: null, held: false };
     const prose = line.match(/^HELD by ([^:;]+):\s*([^;]*)/i);
     if (prose) {
@@ -177,8 +176,8 @@ export function parseOwner(text) {
  */
 
 /**
- * Zeus's sidecar beside the prose: owner.json, at most 16 KB, a plain file only (never a link). Null when it is
- * missing or does not parse. `lanes` is one entry per lane, null when that lane is free (Zeus, 2026-12-07); the first
+ * The orchestrator's sidecar beside the prose: owner.json, at most 16 KB, a plain file only (never a link). Null when it is
+ * missing or does not parse. `lanes` is one entry per lane, null when that lane is free; the first
  * shape, one holder at the top level, still reads as lane 1. Only the fields the board needs are kept; every `what`
  * goes through safePurpose like any purpose.
  * @param {string} file
@@ -208,12 +207,12 @@ export function readSidecar(file) {
             since: time(o.since),
             estimateMin: min(o.estimate_min),
             envPrep: o.purpose_kind === 'env-prep',
-            // held but waiting on purpose (Zeus, 2026-12-07): "dev CI Integration re-run, due 10:33 PM". Shown calm,
+            // held but waiting on purpose: "dev CI Integration re-run, due 10:33 PM". Shown calm,
             // never stale. Same filter as a purpose; a reason that fails it is dropped, not shown raw.
             waitingOn: safePurpose(o.waiting_on),
           }
         : null;
-    // lane_count is the authority for how many lanes exist (Zeus, 2026-12-07); lanes.length is the fallback. An entry
+    // lane_count is the authority for how many lanes exist; lanes.length is the fallback. An entry
     // numbered past the count is not a lane, whoever it still names.
     const count = Number.isInteger(j.lane_count)
       ? j.lane_count
@@ -247,7 +246,7 @@ export function readSidecar(file) {
 }
 
 /**
- * Pure: every holder Zeus's prose names, in order: each `HELD by <name>:` sentence, one per held lane, any number.
+ * Pure: every holder the orchestrator's prose names, in order: each `HELD by <name>:` sentence, one per held lane, any number.
  * @param {string} text
  */
 export function proseHolders(text) {
@@ -353,9 +352,9 @@ export function parseVitestRows(rows) {
 }
 
 // What the lock holder is actually running: test-ish processes in the holder's process tree or in its worktree.
-// Zeus, 2026-10-27 02:1x EDT: Paul held the box for a Gemini eval-corpus run (npm exec tsx evals/multi-turn-runner.ts,
-// three processes deep) that matched nothing here, while two @playwright/mcp tool servers in his session, 35 hours
-// old, counted as his "activity" and pinned staleness at ok. Tool servers are not runs; eval runners are; one run is
+// A holder once ran an eval-corpus run (npm exec tsx evals/multi-turn-runner.ts, three processes deep) that matched
+// nothing here, while two @playwright/mcp tool servers in its session, 35 hours old, counted as its "activity" and
+// pinned staleness at ok. Tool servers are not runs; eval runners are; one run is
 // one line however many processes carry it; and an eval's detail is its runner's file name only when that name is
 // plainly a runner (never a scenario, an output path, or a segment that could name a customer or an address).
 const TOOL_SERVER = /@playwright\/mcp|\bplaywright-mcp\b|\bchrome-devtools-mcp\b|\/[\w.-]+-mcp(?:\s|$)|\bmcp-server\b/;
@@ -386,7 +385,7 @@ const TESTISH = [
   [/\bgo test\b/, 'go test'],
   [/\bcargo test\b/, 'cargo test'],
   [/\bdocker compose\b/, 'docker compose'],
-  // iOS work on a lane (owner, 2026-12-10): the build-and-test drivers stay up for the whole run. A booted simulator itself
+  // iOS work on a lane: the build-and-test drivers stay up for the whole run. A booted simulator itself
   // runs under launchd, outside the holder's tree, so between launches only these commands count.
   [/\bxcodebuild\b(?!\s+-(?:list|version|showsdks)\b)/, 'xcodebuild'],
   [/\bxcrun\s+simctl\s+(?:boot|install|launch|spawn|io)\b/, 'simctl'],
@@ -396,7 +395,7 @@ const TESTISH = [
   // a push gate between its steps: the push itself and the hook runner stay up for the whole gate
   [/\bgit(?:\s+-C\s+\S+)?\s+push\b/, 'git push'],
   [/\blefthook\b/, 'lefthook'],
-  // the Lumencast repos' hook scripts (Zeus, 2026-12-09): lumen-infra's pre-commit runs these under bash
+  // repo hook scripts a pre-commit runs under bash
   [/\bbash\s+(?:\S*\/)?scripts\/(test|validate)\.sh\b/, 'test script'],
   [/\bbash\s+(?:\S*\/)?relay\/test\/[\w.-]+\.test\.sh\b/, 'test script'],
 ];
@@ -468,7 +467,7 @@ export class Box {
     this.emit = opts.emit;
     this.now = opts.now || (() => Date.now());
     // a restart has seen nothing yet: idle is never counted from before the watcher started looking, or every
-    // restart would report each holder idle since its take (2026-12-07 10:24 PM: a false "stale" for Robin)
+    // restart would report each holder idle since its take (a false "stale" right after a restart)
     this.watchingSince = this.now();
     this.procs = opts.procs || null;
     this.work = { ...realWork, ...(opts.work || {}) };
@@ -598,11 +597,11 @@ export class Box {
   }
 
   /**
-   * One lane. With Zeus's sidecar: that lane's entry, unless the prose (lane 1's file) was written after it and no
+   * One lane. With the orchestrator's sidecar: that lane's entry, unless the prose (lane 1's file) was written after it and no
    * longer names the holder: then the holder has cut its own sentence out, the lane is free and `l.released` says who
    * and when. Each lane is compared on its own. A lane the sidecar leaves free falls back to its own file (lane 2's
    * is where the proof scripts write). Without a sidecar: the lane's file (readLaneFile), a JSON pid mapped to its
-   * session, a name given the registered session's own spelling (`zeus` → Zeus); lane 2 with an empty file takes the
+   * session, a name given the registered session's own spelling (`orbit` → Orbit); lane 2 with an empty file takes the
    * prose's second HELD sentence. "Taken at" is the sidecar's `since`, else the file's mtime (never the directory's).
    * @param {Lane} l
    * @returns {LaneLock|null}
@@ -635,8 +634,8 @@ export class Box {
         l.released = { holder: canon(sl.holder) || sl.holder, at: new Date(mtime).toISOString() };
         return null;
       }
-      // The sidecar is newer and still names a holder the readable prose does not: the two files disagree (Zeus,
-      // 2026-12-08: a rewrite of owner.json from a stale copy put back a holder who had cut his sentence). Shown as
+      // The sidecar is newer and still names a holder the readable prose does not: the two files disagree (a
+      // rewrite of owner.json from a stale copy can put back a holder who had cut its sentence). Shown as
       // held, but flagged, and the alerts say "disagree" instead of trusting it for stale or overrun.
       const disagree = !(prose.held && prose.text == null) && !named.some((n) => sameSession(n, sl.holder || ''));
       if (disagree) l.disagreeSince = disagreeSince || this.now();
@@ -833,8 +832,8 @@ export class Box {
     }
     const all = [...holders.values()];
     // where each holder works: its session's directory, its guessed worktrees and those its processes were seen in.
-    // An in-process subagent shares its parent's pid (Zeus, 2026-12-07: Nimbus-P0's suite ran under Zeus's session
-    // in ~/code/Orbit-nimbus), so for it the directory is what says whose a run is.
+    // An in-process subagent shares its parent's pid (a subagent's suite runs under its parent's session
+    // in another worktree), so for it the directory is what says whose a run is.
     for (const h of all)
       h.dirs = [
         ...new Set(
@@ -906,8 +905,8 @@ export class Box {
   }
 
   /**
-   * A lane held for CI on the local runners is busy while that CI is (Zeus, 2026-12-08: lane 3 "dev CI for 3837a3147
-   * on the local runners" was alerted stale while four shards ran). The runners' work belongs to no process under the
+   * A lane held for CI on the local runners is busy while that CI is (a lane held for "dev CI for <sha> on
+   * the local runners" was once alerted stale while four shards ran). The runners' work belongs to no process under the
    * holder, so the purpose names the commit and GitHub says whether a queued or running run is for it. A lane taken by a
    * GitHub Actions run itself is busy while that run is queued or running, or while a runner job runs on this Mac.
    * @param {number} now
@@ -926,7 +925,7 @@ export class Box {
   }
 
   /**
-   * A quiet holder may be editing or committing, not testing (Zeus, 2026-12-07). Each held lane remembers the
+   * A quiet holder may be editing or committing, not testing. Each held lane remembers the
    * worktrees its holder works in: the session's own directory and guesses (holderInfo), and the working directory of
    * every process under the holder's (one lsof per 30 s for all of them). A lane quiet for a minute has those
    * worktrees checked every 30 s: a file changed or a commit landed since it went quiet counts as activity, at that
@@ -1017,15 +1016,15 @@ export class Box {
   }
 
   /**
-   * Zeus's queue, minus the current holders: a holder is neither waiting nor still on its way, however the log
-   * spells it (`zeus`, `daterot` for build-daterot). The granted session is reported only while a lane is free.
+   * The orchestrator's queue, minus the current holders: a holder is neither waiting nor still on its way, however the log
+   * spells it (`orbit`, `daterot` for build-daterot). The granted session is reported only while a lane is free.
    */
   queueState() {
     const holders = this.holders();
     const holds = (/** @type {string|null} */ n) => holders.some((h) => h === n || sameSession(h, n || ''));
     const q = this.queue(this.lanes.some((l) => l.lock));
     const lanesFree = this.lanes.some((l) => !l.lock);
-    // Zeus's sidecar, when there is one, IS the line: in order, with what each is for and its estimate
+    // The orchestrator's sidecar, when there is one, IS the line: in order, with what each is for and its estimate
     const queue = (this.sidecar?.queue ?? []).filter((e) => !holds(e.session));
     return {
       ...q,
@@ -1048,7 +1047,7 @@ export class Box {
           lane: l.lane,
           held: false,
           ...(l.released ? { released: l.released } : {}),
-          // free while somebody is in line: red on the page, an alert to Zeus after FREE_WAIT_ALERT_MS
+          // free while somebody is in line: red on the page, an alert to the orchestrator after FREE_WAIT_ALERT_MS
           ...(l.waitSince ? { waitingSince: new Date(l.waitSince).toISOString() } : {}),
         };
       const { source: _source, ...lock } = l.lock;

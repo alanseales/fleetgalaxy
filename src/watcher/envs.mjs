@@ -1,6 +1,6 @@
 // @ts-check
 // Environment lanes: for each app, local (the dev servers listening on localhost and who owns
-// them), staging and prod (who is walking them in a browser), plus the locks and freezes Zeus
+// them), staging and prod (who is walking them in a browser), plus the locks and freezes the orchestrator
 // writes to its orchestrator log. Emits `env` events on change only.
 //
 // Sources: `lsof -nP -iTCP -sTCP:LISTEN` every 10 s (listening ports → pid → cwd via
@@ -86,7 +86,7 @@ export function parseListeners(text, cfg) {
 }
 
 /**
- * Pure: when a log line was written. Zeus stamps lines "- HH:MMZ …" with no date: the latest such time not after
+ * Pure: when a log line was written. The orchestrator stamps lines "- HH:MMZ …" with no date: the latest such time not after
  * `now` (+5 min of clock skew). A line without a stamp is taken as now.
  * @param {string} line @param {number} now
  */
@@ -134,7 +134,7 @@ export function parseOrchestratorLine(line) {
     out.push({
       kind: 'box_queue',
       // parentheticals go first: "Paul (corpus → 3087 evals) → Mike full gate" split inside the parentheses
-      // (Zeus, 2026-10-27 02:55 EDT); then each part is its leading name, so "Mike full gate" is Mike
+      // then each part is its leading name, so "Mike full gate" is Mike
       names: q[1]
         .replace(/\([^()]*\)/g, ' ')
         .replace(/\(.*$/, ' ')
@@ -156,7 +156,7 @@ export function parseOrchestratorLine(line) {
   return out;
 }
 
-/** "daterot" and "build-daterot" are the same session: Zeus abbreviates; compare on a shared ≥ 4-char core. */
+/** "daterot" and "build-daterot" are the same session: the orchestrator abbreviates; compare on a shared ≥ 4-char core. */
 export function sameSession(a, b) {
   if (!a || !b) return false;
   const x = a.toLowerCase().replace(/^(?:build|fix|plan|ff|audit)-/, ''),
@@ -245,10 +245,10 @@ export class Envs {
     this.procs = opts.procs || null;
     /** @type {Map<number, number>} pid → ppid (the shared process table's) */
     this.parents = new Map();
-    /** @type {string[]} the box queue Zeus's log last listed, holder excluded */
+    /** @type {string[]} the box queue the orchestrator's log last listed, holder excluded */
     this.boxQueue = [];
     this.boxQueueAt = 0;
-    // Lock cycles the box watcher saw end (held, then gone), by name, persisted so a restart's replay of Zeus's log
+    // Lock cycles the box watcher saw end (held, then gone), by name, persisted so a restart's replay of the orchestrator's log
     // does not put a drained name back in the queue: a queue line older than the name's last ended cycle skips it.
     this.cyclesFile = opts.cyclesFile || null;
     /** @type {Record<string, number>} name → when its last observed cycle ended */
@@ -514,7 +514,7 @@ export class Envs {
     }
   }
 
-  /** What the test-box tile shows beside the lock: the holder Zeus granted (3 min grace) and who is next. */
+  /** What the test-box tile shows beside the lock: the holder the orchestrator granted (3 min grace) and who is next. */
   boxQueueState(lockHeld) {
     const now = this.now();
     const elect = this.boxHint && (lockHeld || now - this.boxHintAt < 3 * 60_000) ? this.boxHint : null;
