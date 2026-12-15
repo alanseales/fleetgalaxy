@@ -4,8 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { EventLog } from '../src/watcher/events.mjs';
 import { stepsOnce } from '../src/watcher/pushes.mjs';
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+import { lineCount, until } from './until.mjs';
 
 describe('EventLog', () => {
   it('appends JSON lines, keeps a ring, notifies listeners, and replays on load', async () => {
@@ -18,9 +17,7 @@ describe('EventLog', () => {
     log.emit({ type: 'message', from: 'b', to: 'a' });
     expect(seen).toHaveLength(2);
     expect(seen[1].seq).toBe(2);
-    await sleep(30);
-    const lines = readFileSync(file, 'utf8').trim().split('\n');
-    expect(lines).toHaveLength(2);
+    await until(async () => (await lineCount(file)) === 2, { what: 'both events appended' });
     const again = new EventLog(file);
     expect(again.load()).toBe(1); // the 30 h old one is outside the ring
     expect(again.since(0).map((e) => e.from)).toEqual(['b']);
@@ -53,8 +50,11 @@ describe('EventLog', () => {
     expect(readFileSync(file, 'utf8')).toBe(`${recent}\n`);
     expect(existsSync(`${file}.tmp`)).toBe(false);
     log.emit({ type: 'box' }); // appends to the trimmed file
-    await sleep(30);
-    expect(readFileSync(file, 'utf8').trim().split('\n')).toHaveLength(2);
+    await until(async () => (await lineCount(file)) === 2, { what: 'the append after the trim' });
+    expect(
+      readFileSync(file, 'utf8').startsWith(`${recent}
+`),
+    ).toBe(true); // the kept line untouched, the new one after it
   });
   it('trim() leaves the file alone while an append is in flight', () => {
     const file = join(mkdtempSync(join(tmpdir(), 'fg-')), 'events.jsonl');

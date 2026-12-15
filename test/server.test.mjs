@@ -17,6 +17,7 @@ import {
 } from '../src/server.mjs';
 import { loadToken, localKey, localUrl, tokenMatches, withoutToken } from '../src/token.mjs';
 import { EventLog } from '../src/watcher/events.mjs';
+import { until } from './until.mjs';
 
 describe('hostAllowed', () => {
   it('accepts localhost forms only', () => {
@@ -260,10 +261,15 @@ describe('http with a token', () => {
     }
     expect((await get('/events?limit=1', KEY)).status).toBe(503);
     for (const c of ctls) c.abort();
-    await new Promise((r) => setTimeout(r, 100));
-    const ctl = new AbortController();
-    const r = await fetch(`${base}/events?limit=1`, { headers: KEY, signal: ctl.signal });
-    expect(r.status).toBe(200);
-    ctl.abort();
+    // the server frees a slot when it sees the close, which takes a moment: wait for that, not for a fixed 100 ms
+    await until(
+      async () => {
+        const ctl = new AbortController();
+        const r = await fetch(`${base}/events?limit=1`, { headers: KEY, signal: ctl.signal });
+        ctl.abort();
+        return r.status === 200;
+      },
+      { what: 'a stream slot freed after the aborts' },
+    );
   });
 });

@@ -19,6 +19,7 @@ import {
 } from '../src/watcher/fleet.mjs';
 import { RELAY_STALE_MS, relayState } from '../src/watcher/index.mjs';
 import { dockName, Pushes, pushTarget, stepsOnce } from '../src/watcher/pushes.mjs';
+import { lineCount, until } from './until.mjs';
 
 const T0 = Date.parse('2026-12-08T03:00:00Z'); // 10:00 PM ET
 const iso = (ms) => new Date(ms).toISOString();
@@ -561,7 +562,7 @@ describe('org pools: one fleet serving several repos', () => {
 
 describe('cpu: cores busy and percent every 10 s', () => {
   const t = (idle, busy) => ({ times: { user: busy, nice: 0, sys: 0, idle, irq: 0 } });
-  it('busy cores from tick deltas; samples kept a day and written to their own file', () => {
+  it('busy cores from tick deltas; samples kept a day and written to their own file', async () => {
     expect(busyCores([t(0, 0), t(0, 0)], [t(50, 50), t(100, 0)])).toBe(0.5);
     const dir = mkdtempSync(join(tmpdir(), 'fg-cpu-'));
     const file = join(dir, 'cpu.jsonl');
@@ -575,6 +576,9 @@ describe('cpu: cores busy and percent every 10 s', () => {
     reading = [t(0, 100), t(0, 100), t(100, 0), t(50, 50)];
     expect(cpu.sample()).toEqual({ ts: T0, busy: 2.5, cores: 4, pct: 63, load: [7.6, 11.9, 14.2] });
     expect(cpu.history(T0 - 1).map((s) => s.busy)).toEqual([2.5]);
+    // the append is async: removing the dir before it lands raced it (ENOTEMPTY on a loaded machine)
+    await until(async () => (await lineCount(file)) === 2, { what: 'the sample appended' });
+    expect(JSON.parse(readFileSync(file, 'utf8').trim().split('\n')[1]).busy).toBe(2.5);
     rmSync(dir, { recursive: true });
   });
 });
@@ -611,11 +615,10 @@ describe('relay: who is telling Zeus', () => {
     if (before !== null) writeFileSync(f, before);
     const kid = spawn('sh', [join(root, 'scripts/relay.sh')], { detached: true, stdio: 'ignore' });
     try {
-      for (let i = 0; i < 100; i++) {
-        if (existsSync(f) && readFileSync(f, 'utf8') !== before) return JSON.parse(readFileSync(f, 'utf8'));
-        await new Promise((r) => setTimeout(r, 50));
-      }
-      throw new Error('relay.sh wrote no beat in 5 s');
+      const beat = await until(() => existsSync(f) && readFileSync(f, 'utf8') !== before && readFileSync(f, 'utf8'), {
+        what: 'relay.sh writing its first beat',
+      });
+      return JSON.parse(beat);
     } finally {
       process.kill(-(/** @type {number} */ (kid.pid)), 'SIGTERM'); // the script, its beat loop and its tail
       rmSync(root, { recursive: true, force: true });
@@ -634,7 +637,7 @@ describe('relay: who is telling Zeus', () => {
     // a file that is not what relay.sh writes is never copied into the new one
     const junk = await relayOnce('{"since":"x\\" ; rm -rf /","beat":"' + stamp(t0) + '"}');
     expect(Date.parse(junk.since)).toBeGreaterThanOrEqual(Math.floor(t0 / 1000) * 1000);
-  });
+  }, 60_000); // four shell runs, each waited on by its beat: the default 5 s was a clock, not the condition
 });
 
 describe('pushes: ship, gate steps, docked or turned back', () => {

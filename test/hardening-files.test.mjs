@@ -22,6 +22,7 @@ import {
   trustedDir,
 } from '../src/watcher/registry.mjs';
 import { GIT_SAFE_ARGS, gitEnv, safeGit } from '../src/watcher/repos.mjs';
+import { lineCount, until } from './until.mjs';
 
 const tmp = (p = 'fg-hard-') => fs.mkdtempSync(join(tmpdir(), p));
 const mode = (f) => fs.statSync(f).mode & 0o777;
@@ -309,12 +310,12 @@ describe('6. data files are owner-only', () => {
     expect(mode(ev)).toBe(0o600);
     log.load();
     log.emit({ type: 'x' });
-    await new Promise((r) => setTimeout(r, 50));
+    await until(async () => (await lineCount(ev)) === 1, { what: 'the event appended' }); // the trim left none
     expect(mode(ev)).toBe(0o600);
     const fresh = join(d, 'fresh.jsonl');
     const log2 = new EventLog(fresh);
     log2.emit({ type: 'x' });
-    await new Promise((r) => setTimeout(r, 50));
+    await until(async () => (await lineCount(fresh)) === 1, { what: 'the fresh log created' });
     expect(mode(fresh)).toBe(0o600);
 
     const cpu = join(d, 'cpu.jsonl');
@@ -331,7 +332,7 @@ describe('6. data files are owner-only', () => {
     fs.rmSync(hist);
     fleet.record({ fleet: 'x', ms: 1 });
     fleet.flushHistory();
-    await new Promise((r) => setTimeout(r, 50));
+    await until(() => fs.existsSync(hist) && fs.readFileSync(hist, 'utf8').length > 2, { what: 'the history written' });
     expect(mode(hist)).toBe(0o600);
 
     const cycles = join(d, 'box-cycles.json');

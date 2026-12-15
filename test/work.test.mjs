@@ -434,10 +434,18 @@ describe('claudePidsOf: reads only CLAUDE_PID out of a real process environment'
     const hold = ['-e', 'setTimeout(() => {}, 5000)'];
     const a = spawn(process.execPath, hold, { env: { ...env, CLAUDE_PID: '424242' } });
     const b = spawn(process.execPath, hold, { env });
-    await new Promise((r) => setTimeout(r, 300));
-    const got = claudePidsOf([a.pid, b.pid]);
-    a.kill();
-    b.kill();
+    // a child's environment shows in ps only once it has exec'd: wait for the one that carries it, not for 300 ms
+    const { until } = await import('./until.mjs');
+    const got = await until(
+      () => {
+        const g = claudePidsOf([a.pid, b.pid]);
+        return g.get(a.pid) === 424242 && g;
+      },
+      { what: 'the child carrying CLAUDE_PID' },
+    ).finally(() => {
+      a.kill();
+      b.kill();
+    });
     expect(got.get(a.pid)).toBe(424242);
     expect(got.has(b.pid)).toBe(false);
   });
