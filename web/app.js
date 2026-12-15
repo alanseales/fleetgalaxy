@@ -21,7 +21,7 @@ const LOOK = { '&': '＆', '<': '‹', '>': '›', '"': '″', "'": '′' };
 const unkey = s => s in Object.prototype ? `\u2060${s}` : s;
 const clean = v => typeof v === 'string' ? unkey(v.replace(/[&<>"']/g, c => LOOK[c]).replace(/\b(javascript|vbscript|data)\s*:/gi, '$1∶'))
   : Array.isArray(v) ? v.map(clean) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [clean(k), clean(x)])) : v;
-// Sam, 2026-10-26 23:32 EDT: "All of the planets and names can be larger. There's lots of space." The mockup's sizes
+// "All of the planets and names can be larger. There's lots of space." The mockup's sizes
 // times these; scripts/parity.mjs lists the six mockup lines that read them (SIZE_EDITS), and nothing else may differ.
 const STAR = 1.6, NAME_FONT = '600 21px ui-monospace, Menlo, monospace', LENS_FONT = '18px ui-monospace, Menlo, monospace';
 const CAPTION_FONT = '700 22px ui-monospace, Menlo, monospace';
@@ -61,7 +61,7 @@ function ensureRepo(k) { if (Object.hasOwn(REPOS, k)) return; const all = Object
 if (!DEMO) { CAST.splice(1); for (const k of Object.keys(REPOS)) setRepoShown(k, false); }
 // live:end
 // live:begin
-// Sam, 2026-10-26 23:43 EDT: "Now the top is too symmetrical. Also when planets move and go and move, the text
+// "Now the top is too symmetrical. Also when planets move and go and move, the text
 // should not jump in and out. Everything should fade, cosmically." The four FADE_EDITS mockup lines call these.
 // Labels and captions glide while their spot moves a little; when it jumps (a new slot) the old copy fades out
 // where it was while the new one fades in, ~0.6 s each. Clouds fade in and out over ~1.5 s (cloudFade, kept by the
@@ -81,8 +81,8 @@ function fadeDraws(st, x, y) { // st is the owner's {x, y, a, old}: returns [[x,
   for (let i = st.old.length - 1; i >= 0; i--) if ((st.old[i].a -= LABEL_FADE) <= 0) st.old.splice(i, 1);
   return [[st.x, st.y, st.a], ...st.old.map(o => [o.x, o.y, o.a])];
 }
-// Zeus, 2026-10-27 00:27 EDT: "labels within one repo take the free side of their planet, and a label never overlaps
-// another label or planet in the same cloud; short names glide, not snap." The mockup placer still sizes every
+// Labels within one repo take the free side of their planet, and a label never overlaps another label or planet in
+// the same cloud; short names glide, not snap. The mockup placer still sizes every
 // session as its old star (8·STAR + 10), so a label could sit on a planet or across its rings. Once per frame the
 // first call below adds every visible planet's true disc and ring ellipse to the placer's obstacles, then each
 // label's slots are rebuilt around its own planet's extent and ordered free side first: away from its cloud's
@@ -107,7 +107,7 @@ function stickySlots(n, slots) { addPlanetObstacles(); const e = planetExtent(n)
   if (e) { const w = 2 * (n.x - slots[0][0]), r = slots[0][1] - n.y - 4, h = slots[0][1] - slots[1][1] - 2 * (r + 4), { hx, hy } = e; // label size, read back from the mockup's slots
     slots = [[n.x - w / 2, n.y + hy + 4], [n.x - w / 2, n.y - hy - 4 - h], [n.x + hx + 6, n.y - h / 2], [n.x - hx - 6 - w, n.y - h / 2],
       [n.x + e.disc.w / 2 - 4, n.y + hy + 4], [n.x - w - e.disc.w / 2 + 4, n.y + hy + 4], [n.x + e.disc.w / 2 - 4, n.y - hy - 4 - h], [n.x - w - e.disc.w / 2 + 4, n.y - hy - 4 - h]];
-    // Zeus, 04:4x EDT: "a label must touch its planet's halo". A crowded cloud no longer steps a label outward; it
+    // "a label must touch its planet's halo". A crowded cloud no longer steps a label outward; it
     // goes round the same body: 36 positions just clear of the disc and rings, then 36 a step further out (+10 px, so a diagonal corner stays within reach), so no slot is ever further
     // than LABEL_REACH from the planet's extent and the placer's least-overlap fallback stays on the body too.
     for (const m of [4, 10]) for (let i = 0; i < 36; i++) { const t = i / 36 * Math.PI * 2, c = Math.cos(t), sn = Math.sin(t), ex = hx + w / 2 + m, ey = hy + h / 2 + m;
@@ -152,7 +152,7 @@ function labelDraws(n, box) { n.labOff = [box.x - n.x, box.y - n.y]; const st = 
   for (let i = st.old.length - 1; i >= 0; i--) if ((st.old[i].a -= LABEL_FADE) <= 0) st.old.splice(i, 1);
   if (L) (L.labels || (L.labels = {}))[n.name] = { repo: n.repo, yielded: !!st.yield, box: { ...box }, drawn: { x: n.x + x - w / 2, y: n.y + y - h / 2, w, h } };
   return [[n.x + x - w / 2, n.y + y - h / 2, st.a], ...st.old.map(o => [n.x + o.x - w / 2, n.y + o.y - h / 2, o.a])]; }
-// Zeus, 05:1x EDT: "Spread first: when a cloud's planets cannot all carry a label, widen that cloud's planet spacing
+// "Spread first: when a cloud's planets cannot all carry a label, widen that cloud's planet spacing
 // (per cloud, up to its cloud radius) until every label has a ring position." A cloud whose labels found no room
 // last frame widens fast (×1 → ×SPREAD_MAX in ~0.4 s); one whose labels have all been free for 3 s narrows back
 // slowly. Its planets keep 110 px × spread apart and stay within CLOUD_R of the cloud's centre.
@@ -172,7 +172,7 @@ drawNodes = (draw => (time, now) => { draw(time, now); const L = window.__fg && 
   for (const n of sessions.values()) { const st = n.lab; if (!st || !st.yield || !(n.vis >= 0.05)) continue; const [r, g, b] = REPOS[n.repo].rgb, a = Math.min(1, n.vis / IDLE_VIS), R = n.pR || 9 * STAR;
     const x = n.x + R * 0.78, y = n.y - R * 0.78; ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = `rgb(${r},${g},${b})`; ctx.strokeStyle = 'rgba(4,6,13,0.9)'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(x, y, 4.5, 0, 7); ctx.fill(); ctx.stroke(); ctx.restore(); if (L) L.dots.push(n.name); } })(drawNodes);
-// Zeus, 05:53 EDT: "Let a cloud's nebula breathe with its live work: radius and glow scale with busy sessions …
+// "Let a cloud's nebula breathe with its live work: radius and glow scale with busy sessions …
 // ×0.8 for a cloud with nothing busy, ×1.25 for the busiest, easing over 10 s so it never pops." A session is busy
 // while it has written in the last 2 min (a message counts: it moves the sender's last-active time). Only the
 // mockup's three nebula gradients per cloud are scaled, in radius and alpha; stars, captions, separation and the
@@ -192,7 +192,7 @@ drawNebulae = (draw => t => { const now = Date.now(), score = {}, L = window.__f
     if (!k) return g; const add = g.addColorStop.bind(g); g.addColorStop = (o, c) => add(o, c.replace(/,\s*([\d.]+)\)$/, (_, a) => `,${Math.min(1, +a * m)})`)); tagged.set(g, [x1, y1, r1 * m]); return g; };
   ctx.fillRect = function (x, y, w, h) { const tg = tagged.get(this.fillStyle); if (tg) return rect.call(this, tg[0] - tg[2], tg[1] - tg[2], tg[2] * 2, tg[2] * 2); return rect.call(this, x, y, w, h); };
   try { draw(t); } finally { delete ctx.createRadialGradient; delete ctx.fillRect; } })(drawNebulae);
-// Zeus, 10:55Z: at one glance the glow range alone could not say which cloud is working. The cloud's name says it too:
+// At one glance the glow range alone could not say which cloud is working. The cloud's name says it too:
 // a working cloud's caption goes most of the way to white, an idle one sits at 60% of its hue, easing on the same
 // clock as the glow. Two floors win over the 60%: the idle tone still clears CAPTION_CONTRAST 3:1 (large-text AA)
 // against its own nebula at its brightest (three blobs stacked at ×1.25), and the working tone stays below the session
@@ -212,7 +212,7 @@ function captionDraws(k, x, y) { return fadeDraws(capState[k] || (capState[k] = 
 // live:end
 // live:begin
 // ---------- Planets ------------------------------------------------------
-// Sam, 2026-10-26 23:4x EDT: "Make the spheres actually look like planets. Randomize them … They can rotate slowly
+// "Make the spheres actually look like planets. Randomize them … They can rotate slowly
 // too." Zeus stays the sun; every other session is a planet whose look is a pure function of its name and repo (an
 // FNV-1a seed), so the same session looks the same across reloads and restarts: a type and palette, an axial tilt,
 // a spin period of 60–120 s, rings or none. It is rendered ONCE, off the frame loop, into a sprite sheet of
@@ -327,21 +327,21 @@ function drawRings(pl, x, y, R, half, a) { const rg = pl.rings; if (!rg) return;
     ctx.strokeStyle = `rgba(${rg.c[0] | 0},${rg.c[1] | 0},${rg.c[2] | 0},${rg.bands[i] * a})`; ctx.lineWidth = R * (rg.outer - rg.inner) / rg.bands.length * 0.9;
     ctx.beginPath(); ctx.arc(0, 0, rr, half ? 0 : Math.PI, half ? Math.PI : Math.PI * 2); ctx.stroke(); }
   ctx.restore(); }
-// Zeus's art note (00:05 EDT): planets read as grey pebbles under big type. So: a planet is never smaller than
-// its label's cap height (radius ≥ 16 px, ×1.35 the star size), idle ones stay lit, Zeus lights each one with a
-// hard terminator (the night side a crescent between the far limb and a half-ellipse, turned away from him), a thin
-// rim in the repo colour, and his light visibly falls across the whole field.
-// Zeus, 00:27 EDT: idle planets lost their terminator in the dimming and went flat. The globe, its night side and
+// Planets read as grey pebbles under big type. So: a planet is never smaller than
+// its label's cap height (radius ≥ 16 px, ×1.35 the star size), idle ones stay lit, the sun lights each one with a
+// hard terminator (the night side a crescent between the far limb and a half-ellipse, turned away from it), a thin
+// rim in the repo colour, and its light visibly falls across the whole field.
+// Idle planets lost their terminator in the dimming and went flat. The globe, its night side and
 // its rim stay at full strength down to the idle floor (vis 0.3); only the glow and the label dim. Below the floor
 // the session is ending, and the planet fades out with it.
 const PLANET_SCALE = 1.35, PLANET_MIN_R = 16, TERMINATOR_BULGE = 0.38, IDLE_VIS = 0.3;
-// Zeus's light across the field: one soft warm wash centred on him, drawn over the nebulae and under the stars.
+// The sun's light across the field: one soft warm wash centred on it, drawn over the nebulae and under the stars.
 drawNebulae = (draw => t => { draw(t); const sun = sessions.get(SUN); if (!sun || !(sun.vis > 0.05)) return;
   const r = Math.max(W, H) * 0.75, g = ctx.createRadialGradient(sun.x, sun.y, 0, sun.x, sun.y, r);
   g.addColorStop(0, 'rgba(255,236,200,0.10)'); g.addColorStop(0.25, 'rgba(255,226,180,0.045)'); g.addColorStop(1, 'rgba(255,220,170,0)');
   ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  // Zeus's art notes (00:55 and 02:55 EDT): he read as a flat white paper disc while every planet had a terminator and
-  // a rim; the light source looked weaker, and flatter, than what it lit. So his corona falls off in two stops, a
+  // The sun read as a flat white paper disc while every planet had a terminator and
+  // a rim; the light source looked weaker, and flatter, than what it lit. So its corona falls off in two stops, a
   // tight hot ring just past the disc and then a wide haze, with twelve long faint rays turning slowly through it;
   // all of it under the mockup's disc. The disc itself gets limb darkening on top (sunLimb, below).
   const core = sunCore(sun, t), v = Math.min(1, sun.vis), haze = ctx.createRadialGradient(sun.x, sun.y, core * 0.9, sun.x, sun.y, core * 4.5);
@@ -352,10 +352,10 @@ drawNebulae = (draw => t => { draw(t); const sun = sessions.get(SUN); if (!sun |
     const x0 = sun.x + ca * core, y0 = sun.y + sa * core, x1 = sun.x + ca * len, y1 = sun.y + sa * len, ray = ctx.createLinearGradient(x0, y0, x1, y1);
     ray.addColorStop(0, `rgba(255,236,200,${0.12 * v})`); ray.addColorStop(1, 'rgba(255,236,200,0)'); ctx.strokeStyle = ray; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); }
   ctx.restore(); })(drawNebulae);
-// His disc's radius as drawNodes draws it this frame (the mockup's star size with its twinkle).
+// The sun's disc radius as drawNodes draws it this frame (the mockup's star size with its twinkle).
 function sunCore(n, time) { return 16 * STAR * (n.scale || 1) * (1 + (n.bulge || 0) * 0.5) * (1 + 0.12 * Math.sin(time * 3 + (n.twinkle || 0))); }
 // Limb darkening: white at the centre, warming and dimming toward the edge, drawn over the mockup's flat disc and
-// inside it only, so his label and everything around him are untouched.
+// inside it only, so its label and everything around it are untouched.
 drawNodes = (draw => (time, now) => { draw(time, now); const sun = sessions.get(SUN); if (!sun || !(sun.vis > 0.05) || sun.death) return;
   const r = sunCore(sun, time), g = ctx.createRadialGradient(sun.x, sun.y, 0, sun.x, sun.y, r), v = Math.min(1, sun.vis);
   g.addColorStop(0, 'rgba(255,252,240,0)'); g.addColorStop(0.55, `rgba(255,236,196,${0.12 * v})`); g.addColorStop(0.85, `rgba(255,196,120,${0.42 * v})`); g.addColorStop(1, `rgba(236,150,70,${0.7 * v})`);
@@ -373,22 +373,22 @@ function drawPlanet(n, base) {
   ctx.globalAlpha = a; ctx.drawImage(pl.sheet, 0, i0 * S, S, S, n.x - R, n.y - R, R * 2, R * 2);
   ctx.globalAlpha = a * (fr - i0); ctx.drawImage(pl.sheet, 0, i1 * S, S, S, n.x - R, n.y - R, R * 2, R * 2);
   let lx = -0.6, ly = -0.8; if (sun && sun !== n) { const dx = sun.x - n.x, dy = sun.y - n.y, d = Math.hypot(dx, dy) || 1; lx = dx / d; ly = dy / d; }
-  const day = ctx.createLinearGradient(n.x + lx * R, n.y + ly * R, n.x, n.y); // a warm limb on the side facing him
+  const day = ctx.createLinearGradient(n.x + lx * R, n.y + ly * R, n.x, n.y); // a warm limb on the side facing the sun
   day.addColorStop(0, 'rgba(255,240,214,0.22)'); day.addColorStop(1, 'rgba(255,240,214,0)');
   ctx.globalAlpha = a; ctx.fillStyle = day; ctx.beginPath(); ctx.arc(n.x, n.y, R, 0, 7); ctx.fill();
   ctx.save(); ctx.translate(n.x, n.y); ctx.rotate(Math.atan2(ly, lx)); // +x now points at Zeus; night is on −x
-  ctx.beginPath(); ctx.arc(0, 0, R, -Math.PI / 2, Math.PI / 2, true); ctx.ellipse(0, 0, R * TERMINATOR_BULGE, R, 0, Math.PI / 2, -Math.PI / 2, false); // a crescent: he lights the near side too
+  ctx.beginPath(); ctx.arc(0, 0, R, -Math.PI / 2, Math.PI / 2, true); ctx.ellipse(0, 0, R * TERMINATOR_BULGE, R, 0, Math.PI / 2, -Math.PI / 2, false); // a crescent: the sun lights the near side too
   ctx.fillStyle = 'rgba(3,5,12,0.84)'; ctx.fill(); ctx.restore();
   const [r, g, b] = REPOS[n.repo].rgb; ctx.globalAlpha = a; ctx.strokeStyle = `rgba(${r},${g},${b},0.85)`; ctx.lineWidth = 1.25; // thin rim, repo colour
   ctx.beginPath(); ctx.arc(n.x, n.y, R + 0.8, 0, 7); ctx.stroke();
   drawRings(pl, n.x, n.y, R, true, a); // near half, in front
   ctx.restore(); return true;
 }
-// Zeus, 03:53 EDT: "Make the hierarchy read in three steps: cloud name (tracked caps, dim), session name (bright,
+// "Make the hierarchy read in three steps: cloud name (tracked caps, dim), session name (bright,
 // medium), subagent (small, 60% of the session weight, repo-tinted rather than white)." The sun's own label was the
-// quietest word on the field; it takes the session tier, a little larger, in his warm light. The mockup draws every
+// quietest word on the field; it takes the session tier, a little larger, in its warm light. The mockup draws every
 // name in NAME_FONT; while it places labels, a name it measures or fills is restyled by its node, so the box it
-// places is the size of the text actually drawn. His name does not dim when he is idle; the sun is always lit. needs_input lines are not a bare name and keep the mockup's style.
+// places is the size of the text actually drawn. Its name does not dim when it is idle; the sun is always lit. needs_input lines are not a bare name and keep the mockup's style.
 const SUB_PX = 14;
 const tierOf = n => n.name === SUN ? { font: '500 24px ui-monospace, Menlo, monospace', rgb: [255, 214, 150], k: 0.95 }
   : n.kind === 'subagent' ? { font: `400 ${SUB_PX}px ui-monospace, Menlo, monospace`, rgb: (REPOS[n.repo] || {}).rgb || [200, 214, 234], k: 0.95 }
@@ -400,7 +400,7 @@ function restyled(fn, style) { const measure = ctx.measureText, fill = ctx.fillT
 placeLabels = (place => () => restyled(place, t => { const n = sessions.get(t); if (!n) return null; const T = tierOf(n), L = window.__fg && window.__fg.live;
   return { font: T.font, fill: cur => { const a = +((/,\s*([\d.]+)\)$/.exec(cur) || [])[1] ?? 0.8), la = n.name === SUN ? 1 : Math.min(1, a / 0.8), c = `rgba(${T.rgb.join(',')},${(T.k * la).toFixed(3)})`;
     if (L) (L.labelStyle || (L.labelStyle = {}))[t] = { font: T.font, rgb: T.rgb, k: T.k }; return c; } }; }))(placeLabels);
-// Sam, 2026-10-27 20:46 EDT: "Make sure no text goes behind the menus." A cloud's caption that would
+// "Make sure no text goes behind the menus." A cloud's caption that would
 // run under a panel slides sideways until it clears it, by PANEL_CLEAR px, away from the panel's side of the screen;
 // its box moves with it, so the label placer follows. Planet names already treat the panels as obstacles.
 const PANEL_CLEAR = 12;
@@ -1066,7 +1066,7 @@ requestAnimationFrame(frame);
 document.querySelector('#surfaces h2').onclick = () => { surfacesOpen = !surfacesIsOpen(); renderSurfaces(); };
 document.querySelector('#fleet .fh').onclick = e => e.currentTarget.parentNode.classList.toggle('collapsed');
 
-// Sam, 2026-12-07: "collapse idle runners to one line per fleet". The mockup's list draws every runner; live, it is
+// "collapse idle runners to one line per fleet". The mockup's list draws every runner; live, it is
 // redrawn after each render: a fleet whose runners are all idle is one line, "orb 6 / 6 idle"; a busy runner keeps
 // its own row (repo, branch, job, started at) and the rest are "N idle". A fleet with runners offline, or runs queued
 // and none online, stays red. Busy rows keep data-name, so a push's ray still lands on its runner.
@@ -1156,7 +1156,7 @@ function connectLive() {
     if (st.box) { liveBox = st.box; dispatch({ type: 'box', lock: st.box.lock || null, vitest: st.box.vitest || [], containers: st.box.containers || [], ts: Date.now() }); }
     for (const r of (st.fleet && st.fleet.runners) || []) if (r.name) upsertRunner(r);
     fleetHealth = (st.fleet && st.fleet.health) || {};
-    // Sam, 21:16 EDT: "on first load lots of planets appear and bounce around sporadically before settling." The
+    // "on first load lots of planets appear and bounce around sporadically before settling." The
     // cap ran on its 1 s timer, so the first frames drew every subagent, parked ones included, and then took most of
     // them away. Cap here, in the same task as the settle, so the first frame already shows only what stays. (Empty
     // clouds are still hidden by the timer: a just-settled star has not faded in yet, so its cloud would read empty.)
@@ -1199,18 +1199,18 @@ function connectLive() {
   const open = () => {
     es = FG.events('/events?limit=4000');
     es.addEventListener('replay', () => { buffering = true; });
-    es.addEventListener('live', async () => { L.connected = true; await hydrate(); buffering = false; });
+    es.addEventListener('live', async () => { L.connected = true; await hydrate(); buffering = false; L.streaming = true; }); // streaming: live events now draw (a test waits on it)
     es.onmessage = e => { let ev; try { ev = clean(JSON.parse(e.data)); } catch { L.errors++; return; }
       if (ev.seq !== undefined) { const key = `${ev.seq}:${ev.ts}:${ev.type}`; if (seen.has(key)) return; seen.add(key); if (seen.size > 20000) seen.clear(); } // a reconnect replays
       onEvent(ev); };
-    es.onerror = () => { L.connected = false; buffering = true; // EventSource reconnects on its own; `live` rehydrates
+    es.onerror = () => { L.connected = false; L.streaming = false; buffering = true; // EventSource reconnects on its own; `live` rehydrates
       FG.fetch('/api/health', { cache: 'no-store' }).then(r => { if (r.status === 401) { es.close(); needKey(); } }, () => {}); }; // a refused key: stop, and say why
   };
   // A family (a session plus its subagents) is pushed apart by the hard-separation pass every frame and its parent's
   // 0.2 spring cannot catch it: with 7 subagents BB/ALC's stars crawled ~500 px off their cloud. After the mockup's
-  // own layout step, each repo's families (Zeus's excepted: he is pinned) glide as rigid groups so their centroid
+  // own layout step, each repo's families (the orchestrator's excepted: it is pinned) glide as rigid groups so their centroid
   // stays on the repo's anchor. A translation keeps the internal spacing the separation pass made.
-  // Repos past the mockup's four diagonals no longer line up along the top (owner, 23:43: "the top is too symmetrical"):
+  // Repos past the mockup's four diagonals no longer line up along the top (the top read as too symmetrical):
   // each takes an organic slot on a wider ellipse, at irregular angles that avoid the diagonals, with a per-repo
   // seeded jitter. Every anchor glides to a new target instead of jumping; a new cloud fades in from nothing.
   const SUN_Y = 0.45, goal = L.goal = {}, SEPARATION = 380;
@@ -1230,14 +1230,14 @@ function connectLive() {
       const q = onEllipse(p.a + Math.ceil(i / 2) * (i % 2 ? 1 : -1) * 8 * Math.PI / 180, p.f * grow), g = gap(q);
       if (g >= SEPARATION) return q; if (g > bestGap) { best = q; bestGap = g; } }
     return best; };
-  // the sun's spring pulls him to 45% down instead of the mockup's centre (the mockup step skips him otherwise)
+  // the sun's spring pulls it to 45% down instead of the mockup's centre (the mockup step skips it otherwise)
   stepLayout = (step => dt => { const z = sessions.get(SUN), x0 = z && z.x, y0 = z && z.y; step(dt);
     if (z) { z.x = x0 + (W / 2 - x0) * 0.1; z.y = y0 + (H * SUN_Y - y0) * 0.1; } })(stepLayout);
   // The first seconds after a load are the page finding its shape (runner rows arrive, the panel grows, the clouds are
   // re-placed): those moves snap. After that every move glides.
-  // Zeus, 04:53 EDT: "Put Zeus on the frame's visual center (about 45% down), and distribute the clouds around him by
-  // angle so that no quadrant is empty and no cloud's caption comes within one caption-height of a frame edge."
-  // Every cloud gets an equal share of the circle round him, starting upper-left (four clouds keep the mockup's
+  // The sun sits on the frame's visual centre (about 45% down), and the clouds are distributed around it by angle
+  // so that no quadrant is empty and no cloud's caption comes within one caption-height of a frame edge.
+  // Every cloud gets an equal share of the circle round it, starting upper-left (four clouds keep the mockup's
   // diagonals), each nudged a little per repo so the ring does not read as a clock face; the panel clamps and the
   // 380 px separation still apply. Only the cloud centres move; each cloud's own layout is unchanged.
   const evenAnchor = (k, i, n) => { const R = seeded(hash32(`${k}@anchor`)), a = -Math.PI * 3 / 4 + i * 2 * Math.PI / n + (R() - 0.5) * (Math.PI / n) * 0.3, f = 0.94 + R() * 0.1;
@@ -1248,14 +1248,14 @@ function connectLive() {
   // The test-box tile, from what the watcher read: "held by build-3074 (Orbit) · 3:23" with the holder in its
   // star's colour, "held · holder unknown · 3:23" when nobody claimed it (never a guess), the queue, the vitest runs
   // of the holder's repo (Orbit when unknown) as rows, every other suite on one muted line by repo and worktree.
-  // Sam, 2026-11-16: the box has two lanes, so the tile is two lanes, one under the other: "lane 1 held by
+  // The box has two lanes, so the tile is two lanes, one under the other: "lane 1 held by
   // Pathfinder (Pathfinder) · 3:23" with what the lane is held for and what its holder is running under it, and
   // "lane 2 free" for a free one. A lane nobody ran anything in for 2 min says "holder idle", 10 min "stale lock?".
   // The queue is one queue, under both. An event from before the lanes (only `lock`) is one unnumbered lane.
   // At most five subagents per repo are drawn: the most recently active. The rest are parked (counted in the HUD,
   // kept current, never flashed) and the rest are motes on the cloud's belt. Rotation in and out is quiet.
   const SUB_CAP = 5, parked = new Map(), badge = {};
-  // Zeus, 04:2x EDT: a finished teammate nobody stopped stays a live, idle member for ever. A subagent with no write
+  // A finished teammate nobody stopped stays a live, idle member for ever. A subagent with no write
   // for 30 min is parked (a mote on its cloud's belt, never a bright star) and comes back bright on its next write.
   // Interactive sessions never park on silence. The HUD counts interactive sessions and busy subagents as sessions;
   // the idle ones get their own muted count.
@@ -1289,13 +1289,13 @@ function connectLive() {
     const wrap = 'style="white-space:normal"', vt = v => `<div class="vt"><span>${esc(v.pid)}</span><span>${esc(v.etime)}</span><span>vitest · ${esc(v.worktree)}</span></div>`; // the time must never be the part that is cut off
     const one = 'style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"';
     fb.innerHTML = lanes.map(({ l, who, repo, mine }, i) => { const tag = l.lane ? `lane ${esc(l.lane)} ` : '', sep = i ? ' style="margin-top:6px;padding-top:6px;border-top:1px solid var(--line)"' : '';
-        if (!l.held) { // free; red when somebody is in line for it (owner, 2026-12-07: never again), and who let it go
+        if (!l.held) { // free; red when somebody is in line for it, and who let it go
           const wait = l.waitingSince ? ` <small style="color:#ff5c6a">· free for ${fmtMs(Date.now() - new Date(l.waitingSince))} while someone is in line</small>` : '';
           const rel = l.released ? `<div class="none">released by ${esc(l.released.holder)}, waiting for ${esc(SUN)}</div>` : '';
           return `<div class="lane free"${sep}><div class="lock" ${wrap}>${tag || 'lock '}<b style="color:${l.waitingSince ? '#ff5c6a' : '#34d399'}">free</b>${wait}</div>${rel}</div>`; }
         const col = repo && REPOS[repo] ? REPOS[repo].color : '#ffb74d', held = fmtMs(Date.now() - new Date(l.takenAt)), st = STALE[l.stale], stale = st ? ` · <span class="stale" style="color:${st[0]}">${st[1]}</span>` : '';
         // held for (since the take) and idle for (since its last process) are two different clocks
-        // held but waiting on purpose (Zeus, 2026-12-07: "why is lane 2 idle again?" when it was a deliberate hold): calm, never stale
+        // held but waiting on purpose (a deliberate hold once read as an idle lane): calm, never stale
         const est = l.estimateMin ? ` of ~${esc(l.estimateMin)} min` : '', idle = l.waitingOn ? ` · <span class="waiting" style="color:#9fe1ff">waiting on: ${esc(l.waitingOn)}</span>` : l.envPrep ? ' · env prep' : l.idleSince ? ` · idle ${fmtMs(Date.now() - new Date(l.idleSince))}${l.lastRun ? ` (last: ${esc(l.lastRun.tool)})` : ''}` : '';
         const shown = mine.length ? mine : homeRows, runs = who ? (l.activity || []).filter(a => a.tool !== 'vitest' || !shown.length).slice(0, 3) : []; // what the holder is running, one line each
         return `<div class="lane held"${sep}>` + (who ? `<div class="lock" ${wrap}>${tag}held by <b style="color:${esc(col)}">${esc(who)}</b>${repo ? ` <small>(${esc(repo)}) · ${held}${est}${idle}${stale}</small>` : ` <small>· ${held}${est}${idle}${stale}</small>`}</div>`
@@ -1312,7 +1312,7 @@ function connectLive() {
       + (b.containers || []).map(c => `<span class="ct">${esc(c)}</span>`).join(''); };
   renderFleet = (render => () => { render(); renderRunnersCollapsed(); renderBox(); })(renderFleet);
   // a padlock on the holder's star, in amber, while it holds the box
-  // Sam, 2026-10-27 20:5x EDT: "What does the +18 mean? Can we visualize that somehow in a really cool way without
+  // "What does the +18 mean? Can we visualize that somehow in a really cool way without
   // text or only showing text on hover?" A cloud's hidden subagents (parked, or over the five drawn) are no longer a
   // number beside its name: each is a mote on a faint belt round the cloud. A parked mote is dim and slow, an idle one
   // brighter, a busy one bright and quick; a write flares it and pulls it in toward the planets. Hovering the belt or
@@ -1361,7 +1361,7 @@ function connectLive() {
   L.beltTip = k => belts[k] ? beltTip(k).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : null;
   canvas.addEventListener('mousemove', e => { const tip = $('tip'); if (hoverTarget || tip.style.display === 'block') return; const k = beltAtPoint(e.clientX, e.clientY); if (!k) return; // a star or a ray wins
     tip.innerHTML = beltTip(k); tip.style.display = 'block'; tip.style.left = Math.min(e.clientX + 14, W - 320) + 'px'; tip.style.top = Math.min(e.clientY + 14, H - 120) + 'px'; });
-  // Sam, 20:5x EDT: "looks so boring and stale with the nebulas not talking to each other." A message between two
+  // "looks so boring and stale with the nebulas not talking to each other." A message between two
   // clouds lights a gas filament from one to the other, its hue running from the sender's to the receiver's; packets
   // drift along it, one per message and more while the line is busy. Each message adds to the line's glow and its
   // share decays with a 30 s half-life-ish clock (τ 30 s), so a line busy for minutes stays lit and a quiet one fades
@@ -1399,7 +1399,7 @@ function connectLive() {
         ctx.fillStyle = g; ctx.fillRect(x - 9, y - 9, 18, 18); }
       ctx.restore(); }
     L.filaments = out; };
-  // Sam, 20:5x EDT: "Maybe along the bottom we can visualize the active runners and the test box with a cool
+  // "Maybe along the bottom we can visualize the active runners and the test box with a cool
   // animation showing the relationship, test progress, etc?" A harbour along the bottom edge, in the widest stretch
   // no panel covers. Each busy runner is a station lit in its repo's colour, a ring round it filling as its job runs
   // (elapsed against the median), and a beam rising from it to its repo's cloud with light climbing it. The test box

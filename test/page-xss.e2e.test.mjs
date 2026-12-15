@@ -1,7 +1,7 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createServer } from '../src/server.mjs';
 import { SETTINGS } from '../src/settings.mjs';
 import { EventLog } from '../src/watcher/events.mjs';
@@ -63,6 +63,13 @@ describe.skipIf(!chromium)('page renders hostile watcher data as inert text', ()
     },
   };
   const http = createServer({ events, state: () => state }, { port: 0 });
+  // Each test starts from this state, whatever the one before changed or failed to put back: one failure used to
+  // leave its sessions behind and fail the next test as well.
+  const pristine = structuredClone(state);
+  afterEach(() => {
+    for (const k of Object.keys(state)) if (!(k in pristine)) delete state[k];
+    Object.assign(state, structuredClone(pristine));
+  });
   let browser;
   let base;
   beforeAll(async () => {
@@ -307,7 +314,7 @@ describe.skipIf(!chromium)('page renders hostile watcher data as inert text', ()
     expect(r.lanes.slice(0, 3)).toEqual(['Lane 1held · 1 in line', `Lane 2held · waiting on: CI ${IMG}`, 'Lane 3free']);
     expect(r.cards[0]).toContain('Lane 3 free');
     expect(r.lanes).toContain('ledgerlyledger · 0 / 2 online · 1 queued ● down');
-    // Alan, 2026-12-13: the processor is its own card, first; the test box header no longer carries the cores
+    // The processor is its own card, first; the test box header no longer carries the cores
     expect(r.group).toBe(
       '⠿🖥️Processorcores busy on this machine: test suites, runner jobs and builds all share them22.0 of 24 cores busy (92%)↑↓',
     );
@@ -317,7 +324,7 @@ describe.skipIf(!chromium)('page renders hostile watcher data as inert text', ()
     expect(r.flight).toContain(`approach 2 · at ${IMG}`);
     expect(r.planned).toEqual(expect.arrayContaining([mal, `Q${IMG}`]));
     expect(r.red).toEqual([expect.stringMatching(/^queued with no runner online .+–now$/)]);
-    // Sam, 2026-12-08: the cards keep one height, so the page never jumps; the timeline eases when it grows
+    // the cards keep one height, so the page never jumps; the timeline eases when it grows
     const cardHeights = () =>
       page.$$eval('#answer .panel', (els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
     await page.setViewportSize({ width: 760, height: 900 }); // two cards a row: where long lines used to wrap
@@ -353,7 +360,7 @@ describe.skipIf(!chromium)('page renders hostile watcher data as inert text', ()
     expect(eased.seen).toHaveLength(1);
     expect(Number.parseFloat(eased.seen[0][1]) - Number.parseFloat(eased.seen[0][0])).toBe(200);
     expect(eased.clipped).toBe('clip');
-    // Zeus, 2026-12-08: owner.json names a holder the owner file no longer does: the lane says so, in red
+    // owner.json names a holder the owner file no longer does: the lane says so, in red
     const unsure = {
       lane: 3,
       held: true,
@@ -380,7 +387,7 @@ describe.skipIf(!chromium)('page renders hostile watcher data as inert text', ()
     );
     expect(disagree[0].label).toBe('Lane 3held? the lock files disagree');
     expect(disagree[0].red).toBe('l bad');
-    // Alan, 2026-12-13: a card collapses to its header and a one-line state, by keyboard; the cards reorder by the
+    // A card collapses to its header and a one-line state, by keyboard; the cards reorder by the
     // handle's arrow keys, the up / down buttons and a drag; order and collapse survive a reload
     const order = () => page.$$eval('#chart > section.sec', (els) => els.map((e) => e.dataset.card));
     const head = (kind) =>
@@ -544,35 +551,39 @@ describe.skipIf(!chromium)('page renders hostile watcher data as inert text', ()
       { name: 'calm-one', alive: true, kind: 'interactive', repo: 'Teapot', lastActivity: t },
     ];
     const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
-    await page.goto(`${base}/`, { waitUntil: 'load' });
-    await page.waitForFunction(() => window.__fg?.live?.hydrated, null, { timeout: 10_000 });
-    await page.waitForFunction(() => window.__fg.live.belts?.Quill?.motes.length === 3, null, { timeout: 20_000 });
-    const states = await page.evaluate(() =>
-      Object.fromEntries(window.__fg.live.belts.Quill.motes.map((m) => [m.name, m.state])),
-    );
-    const tip = await page.evaluate(() => window.__fg.live.beltTip('Quill'));
-    const calm = await page.evaluate(() => Object.keys(window.__fg.live.belts));
-    // a write from the parked one: it flares on the belt, then takes a planet's place (it is now the newest)
-    events.emit({
-      type: 'session_seen',
-      from: 'late-parked',
-      repo: 'Quill',
-      kind: 'subagent',
-      parent: 'Zeus',
-      summary: 'wrote',
-      socket: '',
-      tokens: 0,
-      ts: Date.now(),
-    });
-    await page.waitForFunction(() => (window.__fg.live.flared || []).includes('late-parked'), null, {
-      timeout: 10_000,
-    });
-    await page.waitForFunction(() => sessions.has('late-parked'), null, { timeout: 10_000 });
-    state.sessions = saved;
-    await page.close();
-    expect(states).toEqual({ 'late-busy': 'busy', 'late-idle': 'idle', 'late-parked': 'parked' });
-    expect(tip).toBe('Quill 3 more 1 parked · 1 idle · 1 busy');
-    expect(calm).not.toContain('Teapot'); // nothing hidden: nothing drawn, the cloud as it was
+    try {
+      await page.goto(`${base}/`, { waitUntil: 'load' });
+      // streaming, not only hydrated: a write that lands while the page is still hydrating is not drawn
+      await page.waitForFunction(() => window.__fg?.live?.streaming, null, { timeout: 10_000 });
+      await page.waitForFunction(() => window.__fg.live.belts?.Quill?.motes.length === 3, null, { timeout: 20_000 });
+      const states = await page.evaluate(() =>
+        Object.fromEntries(window.__fg.live.belts.Quill.motes.map((m) => [m.name, m.state])),
+      );
+      const tip = await page.evaluate(() => window.__fg.live.beltTip('Quill'));
+      const calm = await page.evaluate(() => Object.keys(window.__fg.live.belts));
+      // a write from the parked one: it flares on the belt, then takes a planet's place (it is now the newest)
+      events.emit({
+        type: 'session_seen',
+        from: 'late-parked',
+        repo: 'Quill',
+        kind: 'subagent',
+        parent: 'Zeus',
+        summary: 'wrote',
+        socket: '',
+        tokens: 0,
+        ts: Date.now(),
+      });
+      await page.waitForFunction(() => (window.__fg.live.flared || []).includes('late-parked'), null, {
+        timeout: 10_000,
+      });
+      await page.waitForFunction(() => sessions.has('late-parked'), null, { timeout: 10_000 });
+      expect(states).toEqual({ 'late-busy': 'busy', 'late-idle': 'idle', 'late-parked': 'parked' });
+      expect(tip).toBe('Quill 3 more 1 parked · 1 idle · 1 busy');
+      expect(calm).not.toContain('Teapot'); // nothing hidden: nothing drawn, the cloud as it was
+    } finally {
+      state.sessions = saved; // restored even on failure, or every later test runs against this test's sessions
+      await page.close();
+    }
   }, 60_000);
 
   it('two clouds talking light a filament between them with packets on it; older traffic glows less; no traffic, no filament', async () => {
@@ -849,7 +860,7 @@ describe.skipIf(!chromium)('page renders hostile watcher data as inert text', ()
     state.sessions = saved;
     await page.close();
     expect(r.sizes['bee-nudge']).toBeLessThanOrEqual((r.sizes['BB/ALC'] * 2) / 3); // ~60%: 14 px of 21, the floor wins over the ratio
-    expect(r.sizes['bee-nudge']).toBeGreaterThanOrEqual(14); // the legibility floor (Zeus: 14 px, not 13)
+    expect(r.sizes['bee-nudge']).toBeGreaterThanOrEqual(14); // the legibility floor (14 px, not 13)
     expect(r.sizes.Zeus).toBeGreaterThanOrEqual(r.sizes['BB/ALC']);
     expect(r.style['bee-nudge'].rgb).toEqual(r.repo);
     expect(r.caption.max).toBeLessThan(r.session.max); // the cloud name is the dimmest step
@@ -1605,7 +1616,7 @@ describe.skipIf(!chromium)('page renders hostile watcher data as inert text', ()
     expect(waiting.lanes[0].text).toContain('waiting for Zeus');
     expect(waiting.imgs).toBe(0); // the released holder's name is text, never markup
     expect(waiting.lanes[1].text).toMatch(/· 1:0\d of ~40 min · idle 2:3\d \(last: terraform\) · holder idle/);
-    // (b3) lane 2 held but waiting on purpose (Zeus's waiting_on): calm words, no "holder idle", no "no holder process"
+    // (b3) lane 2 held but waiting on purpose (the orchestrator's waiting_on): calm words, no "holder idle", no "no holder process"
     events.emit({
       type: 'box',
       lanes: [
@@ -1800,6 +1811,13 @@ describe.skipIf(!chromium)('tooltips, settings, conflicts, box lanes and built-i
     box: { lanes: [lane1, lane2], next: [`N${IMG}`], vitest: [], containers: [] },
   };
   const http = createServer({ events, state: () => state }, { port: 0 });
+  // Each test starts from this state, whatever the one before changed or failed to put back: one failure used to
+  // leave its sessions behind and fail the next test as well.
+  const pristine = structuredClone(state);
+  afterEach(() => {
+    for (const k of Object.keys(state)) if (!(k in pristine)) delete state[k];
+    Object.assign(state, structuredClone(pristine));
+  });
   let browser;
   let base;
   beforeAll(async () => {

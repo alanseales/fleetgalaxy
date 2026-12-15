@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { Box, ciShaOf, ciTarget, STALE_AFTER_MS, TAKE_GRACE_MS } from '../src/watcher/box.mjs';
 import { descendants, lastCommitAt, latestEdit, worktreeRoot } from '../src/watcher/work.mjs';
 
-// Zeus, 2026-12-07: "The rule 'no test process for 2 min' fires on a builder who is editing or committing." A lane is
+// A rule of "no test process for 2 min" would fire on a builder who is editing or committing. A lane is
 // active while a holder process runs, a file in the holder's worktree changed, a commit landed there, or waiting_on.
 const T0 = Date.parse('2026-12-08T03:50:00Z');
 const touch = (f, t) => utimesSync(f, t / 1000, t / 1000);
@@ -164,7 +164,7 @@ describe("an in-process subagent's runs: under its parent's pid, told apart by t
       emit: () => {},
       now: () => T0,
       lockFile: L,
-      // both subagents report Zeus's pid and his directory; each has its own worktree
+      // both subagents report the parent's pid and its directory; each has its own worktree
       holderInfo: (n) =>
         ({
           'Nimbus-P0': { pid: 10, cwd: '/x/code/Orbit', dirs: ['/x/code/Orbit-nimbus'] },
@@ -368,7 +368,7 @@ describe('a lane taken by a GitHub Actions run itself is busy while a runner job
 });
 
 describe('a run started in the background: outside every session tree, credited by the CLAUDE_PID it carries', () => {
-  // Zeus, 2026-12-09: Lumen-Camera's lefthook pre-commit ran in lumen-infra, reparented to launchd, while the
+  // Lumen-Camera's lefthook pre-commit ran in lumen-infra, reparented to launchd, while the
   // session's own directory was lumen-live: neither the tree nor the directory said whose it was
   const setup = (claudePidsOf) => {
     const dir = mkdtempSync(join(tmpdir(), 'fg-bg-'));

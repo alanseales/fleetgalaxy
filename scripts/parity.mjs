@@ -12,8 +12,8 @@ const APP = new URL('../web/app.js', import.meta.url);
 const INDEX = new URL('../web/index.html', import.meta.url);
 const STYLE = new URL('../web/index.css', import.meta.url);
 
-// The only edits to mockup lines, each applied exactly once. Sam, 2026-10-26 23:32 EDT: "All of the planets and
-// names can be larger. There's lots of space." Star radii (and the label placer's star obstacles) scale by STAR;
+// The only edits to mockup lines, each applied exactly once: the planets and names are drawn
+// larger, as there is space for them. Star radii (and the label placer's star obstacles) scale by STAR;
 // star-name, surface-lens and nebula-caption fonts come from constants. All four are defined in the live layer.
 export const SIZE_EDITS = [
   [
@@ -33,7 +33,7 @@ export const SIZE_EDITS = [
   ["ctx.font = '700 17px ui-monospace, Menlo, monospace'", 'ctx.font = CAPTION_FONT'],
 ];
 
-// Sam, 2026-10-26 23:43 EDT: "when planets move and go and move, the text should not jump in out. Everything should
+// "when planets move and go and move, the text should not jump in out. Everything should
 // fade, cosmically." Clouds draw at their fade alpha; captions and star labels keep their last slot until a clearly
 // better one opens, then cross-fade to it. The helpers (cloudAlpha, captionDraws, stickySlots, labelDraws) are live.
 export const FADE_EDITS = [
@@ -55,7 +55,7 @@ export const FADE_EDITS = [
   ],
 ];
 
-// Sam, 2026-10-26: "Make the spheres actually look like planets. Randomize them … They can rotate slowly too." and
+// "Make the spheres actually look like planets. Randomize them … They can rotate slowly too." and
 // "If you can do an equally amazing job designing in code, go for it". Every star but Zeus draws as its seeded,
 // procedural planet (drawPlanet, live layer); the mockup's white core stays as the fallback until its sheet is ready.
 export const PLANET_EDITS = [

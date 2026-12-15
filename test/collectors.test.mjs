@@ -769,7 +769,7 @@ describe("Zeus's lane 1: prose, sidecar, release, held since and idle for", () =
   });
 
   it('a sidecar newer than the prose that names a holder the prose does not: held, but the files disagree', async () => {
-    // Paul cut his sentence; a later owner.json, rebuilt from a stale copy, still lists him (Zeus, 2026-12-08).
+    // A holder cut its sentence; a later owner.json, rebuilt from a stale copy, still lists it.
     const { dir, L } = setup('HELD by Robin: commits (10 min); 1 of 2 lanes free\n', {
       lanes: [
         { lane: 1, holder: 'Robin', since: new Date(T0).toISOString(), estimate_min: 10 },
@@ -790,7 +790,7 @@ describe("Zeus's lane 1: prose, sidecar, release, held since and idle for", () =
     clock.t += 30_000;
     await box.tick();
     expect(box.snapshot().lanes[1].filesDisagreeSince).toBe(new Date(T0 + 2 * 60_000).toISOString()); // since the first tick
-    // The prose names him again (or Zeus rewrites both): the flag clears.
+    // The prose names the holder again (or the orchestrator rewrites both): the flag clears.
     rewrite(L, 'HELD by Robin: commits (10 min); HELD by Paul: suite (14 min)\n', T0 + 60_000);
     await box.tick();
     expect(box.snapshot().lanes[1].filesDisagreeSince).toBeUndefined();
@@ -915,7 +915,7 @@ describe("Zeus's lane 1: prose, sidecar, release, held since and idle for", () =
   });
 
   it('any number of lanes, from lane_count: 1, 2, 3 and 5 with no restart; a null lane is free and counts as waiting', async () => {
-    // Sam, 2026-12-07: "start a 3rd lane and make sure FleetGalaxy takes that into account being able to dynamically
+    // "start a 3rd lane and make sure FleetGalaxy takes that into account being able to dynamically
     // update when/if we add more or less". lane_count is the authority; every lane is read and judged on its own.
     const side = (n, at) => ({
       lane_count: n,
@@ -1106,8 +1106,8 @@ describe('holderActivity', () => {
     ]);
     expect(JSON.stringify(act)).not.toMatch(/node_modules|\/x\/code/);
   });
-  // Tonight's rows, 2026-10-27 ~02:10 EDT, while Paul held the box for a Gemini eval-corpus run: the run is three
-  // processes deep, and his session also carries two @playwright/mcp tool servers 35 hours old. Session ids and the
+  // Real rows, taken while a session held the box for an eval-corpus run: the run is three
+  // processes deep, and the session also carries two @playwright/mcp tool servers 35 hours old. Session ids and the
   // output file are redacted; the shapes are as ps printed them.
   const SID = '00000000-0000-4000-8000-000000000000';
   const tonight = [

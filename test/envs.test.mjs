@@ -81,7 +81,7 @@ describe('parseOrchestratorLine', () => {
       { kind: 'box_holder', name: 'build-daterot' },
       { kind: 'box_queue', names: ['daterot', 'Pathfinder'] },
     ]);
-    // Zeus's 07:40Z line: the → inside the parentheses once cut "Paul (corpus" out as a name
+    // the → inside the parentheses once cut "Paul (corpus" out as a name
     expect(
       parseOrchestratorLine(
         '- ~07:40Z Mike: batch complete, unpushed. Box queue: Paul (corpus → 3087 evals) → Mike full gate → FleetGalaxy',

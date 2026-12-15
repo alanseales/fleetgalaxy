@@ -351,7 +351,7 @@ describe('the processor line', () => {
   });
 });
 
-describe('any number of lanes (owner, 2026-12-07: "dynamically update when/if we add more or less")', () => {
+describe('any number of lanes (they come and go)', () => {
   const box = (n, held = []) => ({
     lanes: Array.from({ length: n }, (_, i) =>
       held.includes(i + 1)
@@ -430,7 +430,7 @@ describe('diskReading', () => {
   });
 });
 
-describe('bars never paint over each other (owner, 2026-12-13: "this is too hard to read")', () => {
+describe('bars never paint over each other', () => {
   it('overlapping intervals go to different rows; ones that do not overlap reuse row 0', () => {
     // a long approach with its turned-back and docked bars on top of it, as on the screenshot
     const items = [
@@ -620,7 +620,7 @@ describe('the detail panel behind every bar', () => {
   });
 });
 
-describe('the four sections each draw their own shape (owner, 2026-12-13: "they all look alike")', () => {
+describe('the four sections each draw their own shape', () => {
   const line = (top) => ({ left: 100, right: 160, top, bottom: top + 4 });
   it('a press between packed job lines opens the line nearest it, not whichever 24px hit area is on top', () => {
     const rows = [line(8), line(14), line(20)]; // 6px apart: every hit area overlaps its neighbours
@@ -683,7 +683,7 @@ describe('the four sections each draw their own shape (owner, 2026-12-13: "they 
   });
 });
 
-describe('the cards: order, collapse and summaries (Alan, 2026-12-13)', () => {
+describe('the cards: order, collapse and summaries', () => {
   it('reads a saved order: known ids in its order, unknown and repeated dropped, missing ones at the end', () => {
     expect(readCardPrefs(null)).toEqual({ order: CARD_IDS, collapsed: [] });
     expect(readCardPrefs('not json')).toEqual({ order: CARD_IDS, collapsed: [] });
@@ -745,7 +745,7 @@ describe('the cards: order, collapse and summaries (Alan, 2026-12-13)', () => {
     expect(cpuSummary(null)).toBe('no reading yet');
   });
 
-  it('the watcher chip says the date when "since" is not today (Zeus, 2026-12-13)', () => {
+  it('the watcher chip says the date when "since" is not today', () => {
     const t = Date.UTC(2026, 11, 12, 3, 15); // Dec 11, 10:15 PM in New York
     const ft = (/** @type {number} */ x) =>
       new Date(x).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });

@@ -1,5 +1,5 @@
 // @ts-check
-// The processor line for the CI timeline (owner: "my avg processor utilization, both in # of cores and percentage").
+// The processor line for the CI timeline (average utilisation, both in cores and as a percentage).
 // Every 10 s: cores busy since the last sample, from os.cpus() tick deltas, and the load averages. Samples are NOT
 // events: 8,640 a day would crowd the session events out of the page's replay. They live in their own 24 h ring,
 // appended to data/cpu.jsonl and served at /api/cpu.

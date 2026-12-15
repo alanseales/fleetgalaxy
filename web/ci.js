@@ -237,7 +237,7 @@ function render() {
   bars = new Map();
   const repoOf = (/** @type {string} */ name) => (st.sessions || []).find((/** @type {any} */ s) => s.name === name)?.repo;
   renderWaiting(st.sessions || [], now);
-  // In line but stuck at a prompt only the user can answer: cannot take a lane until he does (the watcher's free-wait rule).
+  // In line but stuck at a prompt only the user can answer: cannot take a lane until they do (the watcher's free-wait rule).
   const stuck = new Set((st.sessions || []).filter((s) => s.alive && (s.status === 'waiting' || s.needsInput)).map((s) => s.name));
   const box = st.box || {};
   const health = st.fleet?.health || {};

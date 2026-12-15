@@ -590,7 +590,7 @@ describe('relay: who is telling Zeus', () => {
     rmSync(dir, { recursive: true });
   });
 
-  it('rides out a re-arm: still on 120 s after the last beat, off a moment later (Zeus, 2026-12-13)', () => {
+  it('rides out a re-arm: still on 120 s after the last beat, off a moment later', () => {
     const dir = mkdtempSync(join(tmpdir(), 'fg-relay-'));
     const f = join(dir, 'relay.json');
     writeFileSync(f, JSON.stringify({ since: iso(T0 - 3600_000), beat: iso(T0) }));

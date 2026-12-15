@@ -420,7 +420,7 @@ describe('SessionTracker names and recipients', () => {
 });
 
 describe('SessionTracker in-process teammates', () => {
-  // Zeus's six idle teammates at 02:55 EDT read dead: silent for up to 28 h, but members of his team. A seventh
+  // Six idle teammates once read dead: silent for up to 28 h, but members of the orchestrator's team. A seventh
   // teammate meta in the same dir is not a member (shut down long ago).
   const SIX = ['build-1445', 'build-2219', 'build-3056', 'build-3074', 'build-3071', 'build-claudemd'];
   const setup = () => {
