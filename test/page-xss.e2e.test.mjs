@@ -561,7 +561,11 @@ describe.skipIf(!chromium)('page renders hostile watcher data as inert text', ()
       );
       const tip = await page.evaluate(() => window.__fg.live.beltTip('Quill'));
       const calm = await page.evaluate(() => Object.keys(window.__fg.live.belts));
-      // a write from the parked one: it flares on the belt, then takes a planet's place (it is now the newest)
+      // a write from the parked one: it flares on the belt, then takes a planet's place (it is now the newest). Frames
+      // stop first: the cap can promote it before a frame is drawn (a slow runner did), and the flare must not wait for one
+      await page.evaluate(() => {
+        window.requestAnimationFrame = () => 0;
+      });
       events.emit({
         type: 'session_seen',
         from: 'late-parked',

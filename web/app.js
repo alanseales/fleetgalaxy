@@ -1169,7 +1169,7 @@ function connectLive() {
   function onEvent(ev) {
     L.events++;
     const p = ev.from && parked.get(ev.from); // a subagent over its repo's cap: kept current, drawn when it rotates in
-    if (p) { if (ev.type === 'session_gone') parked.delete(ev.from); else if (!buffering) p.lastActive = Date.now(); return; }
+    if (p) { if (ev.type === 'session_gone') parked.delete(ev.from); else if (!buffering) { p.lastActive = Date.now(); beltWrote(p); } return; }
     if (ev.type === 'session_seen' && ev.from && ev.repo) lastRepo[ev.from] = ev.repo;
     if (buffering) return; // at connect the state is the truth; replayed history is not redrawn
     const repo = friendly(ev.repo), s = ev.from ? sessions.get(ev.from) : null, fresh = Date.now() - (ev.ts || 0) < STALE_MS;
@@ -1319,6 +1319,9 @@ function connectLive() {
   // the cloud's name says "18 more · 15 parked · 3 idle". No hidden subagents: no belt, the cloud as it was. A mote
   // or a speck of the belt that would sit under a panel is not drawn.
   const motes = new Map(); let beltAt = 0; const belts = {};
+  // A parked subagent wrote: its mote flares now, not at the next frame. The write makes it the newest, so the cap's
+  // next pass may give it a planet before a frame is drawn, and a flare left to drawBelts would never be recorded.
+  function beltWrote(n) { const m = motes.get(n.name); if (m) { m.flare = 1; m.seen = n.lastActive; } (L.flared || (L.flared = [])).push(n.name); }
   const BELT_SPEED = { parked: 0.025, idle: 0.07, busy: 0.16 }, BELT_ALPHA = { parked: 0.28, idle: 0.6, busy: 0.9 };
   const underPanel = (x, y, pad = 6) => panelRects().some(r => x > r.x - pad && x < r.x + r.w + pad && y > r.y - pad && y < r.y + r.h + pad);
   const onText = (x, y) => Object.values(captions).some(c => x > c.x - 4 && x < c.x + c.w + 4 && y > c.y - 4 && y < c.y + c.h + 4); // a cloud's name stays clean
