@@ -13,11 +13,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/drmuzikbpn/fleetgalaxy/raw/main/docs/media/fleetgalaxy-promo.mp4">
+  <a href="https://github.com/alanseales/fleetgalaxy/raw/main/docs/media/fleetgalaxy-promo.mp4">
     <img src="docs/media/teaser.gif" alt="FleetGalaxy: the galaxy freezes on a session that needs you, then the CI timeline" width="720">
   </a>
   <br>
-  <sub>▶ <a href="https://github.com/drmuzikbpn/fleetgalaxy/raw/main/docs/media/fleetgalaxy-promo.mp4">Watch the 27-second film</a> (with sound). Every name in it is demo data.</sub>
+  <sub>▶ <a href="https://github.com/alanseales/fleetgalaxy/raw/main/docs/media/fleetgalaxy-promo.mp4">Watch the 27-second film</a> (with sound). Every name in it is demo data.</sub>
 </p>
 
 If you run many Claude Code sessions at once (builders, reviewers, an orchestrator handing out the shared test
@@ -67,7 +67,7 @@ You need **Node 24** and **macOS** (the collectors use `ps`, `lsof` and `df` as 
 but is untested). Docker and the GitHub CLI (`gh`) are optional: they light up the runner and CI panels.
 
 ```bash
-git clone https://github.com/drmuzikbpn/fleetgalaxy.git
+git clone https://github.com/alanseales/fleetgalaxy.git
 cd fleetgalaxy
 npm ci
 npm start
@@ -108,14 +108,14 @@ the machine appears within a couple of seconds, including ones started before Fl
 FleetGalaxy is safe to hand to a coding agent: it only reads, and it never writes to your sessions or repos. To have
 Claude Code (or another agent) set it up, paste this:
 
-> Install FleetGalaxy from https://github.com/drmuzikbpn/fleetgalaxy into ~/code/fleetgalaxy and start it in the
+> Install FleetGalaxy from https://github.com/alanseales/fleetgalaxy into ~/code/fleetgalaxy and start it in the
 > background, following the "For AI agents" steps in its README. Don't print the access key. Tell me the address to
 > open when it is up.
 
 The steps, for the agent:
 
 1. **Check prerequisites.** `node --version` must print `v24` or later; stop and say so if not. macOS is expected.
-2. **Install.** `git clone https://github.com/drmuzikbpn/fleetgalaxy.git ~/code/fleetgalaxy && cd ~/code/fleetgalaxy && npm ci` (exactly the locked versions).
+2. **Install.** `git clone https://github.com/alanseales/fleetgalaxy.git ~/code/fleetgalaxy && cd ~/code/fleetgalaxy && npm ci` (exactly the locked versions).
 3. **Start it in the background** so it outlives the command, from the repo:
    `mkdir -m 700 -p data && nohup npm start > data/server.log 2>&1 &`. If `lsof -ti tcp:4777` prints a pid, the
    port is taken: start with `PORT=<another> npm start` and use that port below.
@@ -173,7 +173,8 @@ session can keep:
   orchestrator can run it under Claude Code's Monitor tool and hear about a stale lane, an overrun or a queue with no
   runner. It writes `data/relay.json` every 30 s, and the CI page's guards say "Watcher on since …" or "Watcher off
   since …" (with the date when it is not today). It counts as off 120 s after the last beat, and a restart within
-  120 s keeps the old "since", so re-arming the relay does not read as an outage.
+  120 s keeps the old "since", so re-arming the relay does not read as an outage. When it reads off, click it: a dialog holds a
+  ready prompt, with a Copy button, that makes any Claude Code session the watcher for this install.
 
 None of these are needed: without them the galaxy, messages, needs-input alerts and surfaces all still work.
 
@@ -229,7 +230,7 @@ to show them to you and nobody else.
 - The `gh` token is held in memory for the GitHub calls, sent only to `https://api.github.com`, and never logged or
   served. The `git` it runs in other repos runs with no hooks, no fsmonitor and no prompts.
 
-Found a hole? Please open a private [security advisory](https://github.com/drmuzikbpn/fleetgalaxy/security/advisories/new)
+Found a hole? Please open a private [security advisory](https://github.com/alanseales/fleetgalaxy/security/advisories/new)
 rather than a public issue.
 
 ## Development

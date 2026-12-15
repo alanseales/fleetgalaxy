@@ -40,6 +40,14 @@
   </div>
 </section>
 
+<dialog id="watcher" class="detail watcher" closedby="any" aria-labelledby="watcherH">
+  <h1 id="watcherH">The watcher is off</h1>
+  <p>Nobody is relaying FleetGalaxy's alerts. Paste this into one of your Claude Code sessions to make it the watcher:</p>
+  <pre id="watcherPrompt" class="prompt"></pre>
+  <p id="watcherCopied" role="status" aria-live="polite"></p>
+  <form method="dialog"><button type="button" id="watcherCopy" autofocus>Copy prompt</button> <button type="submit">Close</button></form>
+</dialog>
+
 <dialog id="detail" class="detail" closedby="any" aria-labelledby="detailH">
   <h1 id="detailH"></h1>
   <dl id="detailRows" class="kv"></dl>

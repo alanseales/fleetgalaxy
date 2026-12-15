@@ -398,9 +398,29 @@ export function answers({ box, health, cpu, relay, now, fmtTime, orchestrator = 
       {
         text: relay?.since ? `Watcher ${relay.on ? 'on' : 'off'} since ${sinceText(ms(relay.since), now, fmtTime, timeZone)}` : 'Watcher off',
         level: relay?.on ? 'ok' : 'bad',
+        ...(relay?.on ? {} : { watcherPrompt: watcherPrompt(relay?.script) }),
       },
     ],
   };
+}
+
+/**
+ * Pure: the prompt that makes a Claude Code session the watcher: it runs this install's relay under the Monitor tool,
+ * which keeps the board's "Watcher on" beat going and prints each alert for the session to act on.
+ * @param {string | undefined} script the relay's absolute path, from /api/state
+ */
+export function watcherPrompt(script) {
+  const sh = `sh '${String(script || 'scripts/relay.sh').replaceAll("'", "'\\''")}'`;
+  return [
+    'Be the FleetGalaxy watcher for the rest of this session.',
+    '',
+    `Use the Monitor tool to run \`${sh}\` and keep it running. It prints one line for each new FleetGalaxy alert: ` +
+      'a test-box lane held but idle, a lane past its estimate, a lane left free while sessions wait, or CI runs ' +
+      'queued with no runner online. Act on each one, or tell me when it needs my decision.',
+    '',
+    'When the Monitor stops (it times out), start it again straight away: a restart within two minutes keeps the ' +
+      'board reading "Watcher on". Do not stop it unless I ask.',
+  ].join('\n');
 }
 
 /** "12 min", "1 h 5 min": a span in whole minutes. @param {number} d milliseconds */

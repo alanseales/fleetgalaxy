@@ -286,3 +286,9 @@ dialog.detail button:focus-visible { outline: 2px solid #38bdf8; outline-offset:
   block-size: 3px; translate: 0 -50%; border-radius: 2px; background: var(--drop-marker-color, #38bdf8); pointer-events: none; z-index: 10; }
 @media (forced-colors: active) { #chart[data-drop]::after { background: Highlight; } }
 .vh { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* "Watcher off" is a button: it opens the prompt that makes a session the watcher */
+button.g.act { font: inherit; color: inherit; cursor: pointer; }
+button.g.act:hover, button.g.act:focus-visible { background: rgba(255,92,106,.12); }
+dialog.watcher:modal { margin: auto; inset: 0; inline-size: min(720px, 92vw); max-inline-size: none; }
+dialog.watcher pre.prompt { white-space: pre-wrap; overflow-wrap: anywhere; background: rgba(255,255,255,.05); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 12.5px; max-block-size: 50vh; overflow: auto; user-select: all; }

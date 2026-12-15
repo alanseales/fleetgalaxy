@@ -13,10 +13,10 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/drmuzikbpn/fleetgalaxy.git"
+    "url": "git+https://github.com/alanseales/fleetgalaxy.git"
   },
-  "homepage": "https://github.com/drmuzikbpn/fleetgalaxy#readme",
-  "bugs": "https://github.com/drmuzikbpn/fleetgalaxy/issues",
+  "homepage": "https://github.com/alanseales/fleetgalaxy#readme",
+  "bugs": "https://github.com/alanseales/fleetgalaxy/issues",
   "type": "module",
   "engines": {
     "node": ">=24"

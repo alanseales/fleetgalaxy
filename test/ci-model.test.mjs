@@ -36,6 +36,7 @@ import {
   sinceText,
   testSummary,
   textPx,
+  watcherPrompt,
 } from '../web/ci-model.mjs';
 
 // B live, the pure part: blocks on one axis from the watcher's events and state.
@@ -316,7 +317,20 @@ describe('the answer cards', () => {
       timeZone: 'UTC',
     });
     expect(a.lanes[0]).toMatchObject({ bad: true, line: 'free 4 min while someone is in line' });
-    expect(a.guards[2]).toEqual({ text: 'Watcher off since 03:28', level: 'bad' });
+    expect(a.guards[2]).toMatchObject({ text: 'Watcher off since 03:28', level: 'bad' });
+    expect(a.guards[2].watcherPrompt).toContain("Monitor tool to run `sh 'scripts/relay.sh'`");
+  });
+
+  it('watcher off carries the prompt that makes a session the watcher, for this install; on carries none', () => {
+    const base = { box: { lanes: [], next: [] }, health: {}, cpu: null, now: NOW, fmtTime, timeZone: 'UTC' };
+    const off = answers({ ...base, relay: { on: false, since: null, script: "/home/sam/it's/fg/scripts/relay.sh" } });
+    expect(off.guards[2].text).toBe('Watcher off');
+    const p = off.guards[2].watcherPrompt;
+    expect(p).toContain("`sh '/home/sam/it'\\''s/fg/scripts/relay.sh'`"); // quoted so a path with a quote still runs
+    expect(p).toMatch(/start it again straight away/);
+    expect(watcherPrompt('/a/relay.sh')).toBe(p.replace("/home/sam/it'\\''s/fg/scripts", '/a'));
+    const on = answers({ ...base, relay: { on: true, since: iso(NOW - min(5)), script: '/a/relay.sh' } });
+    expect(on.guards[2]).toEqual({ text: 'Watcher on since 03:25', level: 'ok' });
   });
 
   it('axis and colours: clamped percent, one stable colour per name', () => {

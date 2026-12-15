@@ -4,6 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { configFile, SETTINGS } from '../settings.mjs';
 import { privateDir } from '../token.mjs';
 import { Alerts } from './alerts.mjs';
@@ -188,7 +189,7 @@ export class Watcher {
       usage: this.usage.snapshot(),
       cpu: this.cpu.snapshot(),
       pushes: this.pushes.snapshot(),
-      relay: relayState(path.join(this.dataDir, 'relay.json'), now),
+      relay: { ...relayState(path.join(this.dataDir, 'relay.json'), now), script: RELAY_SCRIPT },
       events: this.events.ring.length,
     };
   }
@@ -199,6 +200,8 @@ export class Watcher {
  * re-arms the relay every 30 minutes with a gap of up to about a minute, which must not read as off.
  */
 export const RELAY_STALE_MS = 120_000;
+/** This install's alert relay, absolute, for the page's "be the watcher" prompt. */
+export const RELAY_SCRIPT = fileURLToPath(new URL('../../scripts/relay.sh', import.meta.url));
 /** @param {string} file @param {number} now */
 export function relayState(file, now) {
   try {

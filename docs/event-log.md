@@ -236,7 +236,9 @@ collectors (see the README's **Runners & Box** section).
   online, expected, stale, docker, busy, queued, running, noRunner, down}`. A
   pool's `queued` and `running` add up every repo it serves. Only the fleets in
   `runnerFleets` are listed: a retired fleet is removed from the settings, and
-  its leftover state is never read. `online` / `expected` count slots, not
+  its leftover state is never read. An `onDemand` fleet carries `onDemand:
+  true`: fewer slots online than expected is normal for it, and it is `down`
+  only when runs have waited 5 min with no runner online. `online` / `expected` count slots, not
   registrations: a restarted container registers again under a new suffix while
   GitHub keeps listing the dead one offline for up to a day, and those extra
   registrations are `stale`, never red. `expected` is the fleet's `slots`

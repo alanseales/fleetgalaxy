@@ -24,7 +24,7 @@ const RESULT = /** @type {Record<string, string>} */ ({
  * org's runners named `<fleet>-local-<slot>-<epoch>`, anchored at both ends, because fleet `pool` must not count a
  * `pool-calpa-local-…` runner. @param {any} f
  * @returns {{fleet: string, key: string, local: string|null, org: string|null, repo: string|null, label: string|null,
- *   slots?: number, serves: {repo: string, label: string, local: string}[]}}
+ *   slots?: number, onDemand: boolean, serves: {repo: string, label: string, local: string}[]}}
  */
 export function normFleet(f) {
   const pool = !!f.org;
@@ -39,6 +39,7 @@ export function normFleet(f) {
     repo: pool ? null : f.repo,
     label: pool ? null : f.label,
     slots: f.slots,
+    onDemand: f.onDemand === true,
     serves,
   };
 }
@@ -113,8 +114,16 @@ export function foldRegistrations(regs, slots) {
 }
 
 /** Pure: a fleet's health is down when runs wait with no runner, or fewer slots are online than it should have. */
-export const fleetIsDown = (/** @type {{noRunner?: boolean, online: number, expected: number}} */ h) =>
-  !!h.noRunner || h.online < h.expected;
+export const fleetIsDown = (
+  /** @type {{noRunner?: boolean, online: number, expected: number, onDemand?: boolean}} */ h,
+) => !!h.noRunner || (!h.onDemand && h.online < h.expected);
+
+/**
+ * An on-demand fleet (settings: runnerFleets[].onDemand) scales down to nothing when idle and starts a runner when a
+ * job is queued, so fewer slots online is normal and a job waits a poll or two for one. It is down only when runs have
+ * waited with no runner online for this long.
+ */
+export const ON_DEMAND_GRACE_MS = 5 * 60_000;
 
 const median = (xs) => {
   if (!xs.length) return null;
@@ -182,6 +191,8 @@ export class Fleet {
     this.registered = {};
     /** @type {Record<string, number>} fleet → runner containers Docker has running */
     this.dockerUp = {};
+    /** @type {Record<string, number>} on-demand fleet → when runs started waiting with no runner online */
+    this.waitingSince = {};
     /** @type {string} the last fleet_health event's key */
     this.healthKey = '';
   }
@@ -219,11 +230,23 @@ export class Fleet {
         queued: c.queued,
         running: c.running,
         stale,
-        noRunner: c.queued > 0 && online === 0,
+        noRunner: this.noRunnerNow(f, c.queued > 0 && online === 0),
+        ...(f.onDemand ? { onDemand: true } : {}),
       };
       out[f.key].down = fleetIsDown(out[f.key]);
     }
     return out;
+  }
+
+  /** Runs waiting with none online: at once for a fleet always up, after ON_DEMAND_GRACE_MS for an on-demand one. */
+  noRunnerNow(f, waiting) {
+    if (!f.onDemand) return waiting;
+    if (!waiting) {
+      delete this.waitingSince[f.fleet];
+      return false;
+    }
+    this.waitingSince[f.fleet] ??= this.now();
+    return this.now() - this.waitingSince[f.fleet] >= ON_DEMAND_GRACE_MS;
   }
 
   /** One fleet_health event whenever any repo's numbers change. */

@@ -23,8 +23,8 @@ const home = (p) => (typeof p === 'string' && p.startsWith('~/') ? path.join(os.
 
 /**
  * A repo fleet registers at one repo and serves it; an org pool registers at the organisation and serves `serves`.
- * @typedef {{fleet: string, repo: string, label: string, local: string, slots?: number}} RepoFleetDef
- * @typedef {{fleet: string, org: string, slots?: number, serves: {repo: string, label: string, local: string}[]}} PoolDef
+ * @typedef {{fleet: string, repo: string, label: string, local: string, slots?: number, onDemand?: boolean}} RepoFleetDef
+ * @typedef {{fleet: string, org: string, slots?: number, onDemand?: boolean, serves: {repo: string, label: string, local: string}[]}} PoolDef
  * @typedef {RepoFleetDef | PoolDef} FleetDef
  * @typedef {{
  *   orchestrator: string,

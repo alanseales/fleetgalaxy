@@ -248,7 +248,15 @@ function render() {
 
   const ans = answers({ box, health, cpu: cpuNow, relay: st.relay, now, fmtTime, orchestrator: ORCH, timeZone: TZ });
   document.getElementById('guards').replaceChildren(
-    ...ans.guards.map((g) => h('span', { class: `g${g.level === 'ok' ? '' : ` ${g.level}`}` }, g.text)),
+    ...ans.guards.map((g) =>
+      g.watcherPrompt
+        ? h(
+            'button',
+            { type: 'button', class: `g ${g.level} act`, 'aria-haspopup': 'dialog', title: 'Copy the prompt that makes a session the watcher', 'data-prompt': g.watcherPrompt },
+            g.text,
+          )
+        : h('span', { class: `g${g.level === 'ok' ? '' : ` ${g.level}`}` }, g.text),
+    ),
   );
 
   // the answer cards
@@ -964,3 +972,22 @@ setInterval(() => refreshState().then(render), 10_000);
 setInterval(() => refreshCpu().then(render), 10_000);
 setInterval(() => refreshDisk().then(render), 30_000);
 setInterval(render, 1_000); // the NOW line and the clocks move
+
+// "Watcher off": a click opens the prompt that makes one of the user's sessions the watcher, with a Copy button.
+const watcherDlg = /** @type {HTMLDialogElement} */ (document.getElementById('watcher'));
+document.getElementById('guards')?.addEventListener('click', (e) => {
+  const b = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest?.('button[data-prompt]'));
+  if (!b) return;
+  /** @type {HTMLElement} */ (document.getElementById('watcherPrompt')).textContent = b.dataset.prompt || '';
+  /** @type {HTMLElement} */ (document.getElementById('watcherCopied')).textContent = '';
+  watcherDlg.showModal();
+});
+document.getElementById('watcherCopy')?.addEventListener('click', async () => {
+  const out = /** @type {HTMLElement} */ (document.getElementById('watcherCopied'));
+  try {
+    await navigator.clipboard.writeText(document.getElementById('watcherPrompt')?.textContent || '');
+    out.textContent = 'Copied. Paste it into the session that should watch.';
+  } catch {
+    out.textContent = 'Could not copy: select the text and copy it.';
+  }
+});

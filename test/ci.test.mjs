@@ -6,7 +6,15 @@ import { describe, expect, it } from 'vitest';
 import { Alerts, OVERRUN_GRACE_MS, RELEASE_WAIT_MS, STALE_REMIND_MS } from '../src/watcher/alerts.mjs';
 import { FREE_WAIT_ALERT_MS } from '../src/watcher/box.mjs';
 import { busyCores, Cpu } from '../src/watcher/cpu.mjs';
-import { Fleet, foldRegistrations, normFleet, orgPath, queueRepos, runnerSlot } from '../src/watcher/fleet.mjs';
+import {
+  Fleet,
+  foldRegistrations,
+  normFleet,
+  ON_DEMAND_GRACE_MS,
+  orgPath,
+  queueRepos,
+  runnerSlot,
+} from '../src/watcher/fleet.mjs';
 import { RELAY_STALE_MS, relayState } from '../src/watcher/index.mjs';
 import { dockName, Pushes, pushTarget, stepsOnce } from '../src/watcher/pushes.mjs';
 
@@ -463,6 +471,29 @@ describe('org pools: one fleet serving several repos', () => {
     fleet.procs.docker = async () => [];
     await fleet.pollDocker();
     expect(fleet.snapshot().runners).toEqual([]);
+    rmSync(dir, { recursive: true });
+  });
+
+  it('an on-demand pool parked to fewer slots is not down; runs waiting with none online are, after the grace', () => {
+    const { dir, fleet } = make(POOLS.map((p) => ({ ...p, onDemand: true })));
+    let t = T0;
+    fleet.now = () => t;
+    fleet.dockerUp = { 'pool-orb': 0, pool: 1 };
+    let h = fleet.health();
+    expect(h['pool-orb']).toMatchObject({ online: 0, expected: 3, onDemand: true, noRunner: false, down: false });
+    expect(h.pool).toMatchObject({ online: 1, down: false });
+    fleet.ciEmitted = { Orbit: { queued: 1, running: 0 } };
+    expect(fleet.health()['pool-orb']).toMatchObject({ noRunner: false, down: false }); // a slot is waking for it
+    t += ON_DEMAND_GRACE_MS - 1;
+    expect(fleet.health()['pool-orb'].down).toBe(false);
+    t += 1;
+    h = fleet.health();
+    expect(h['pool-orb']).toMatchObject({ noRunner: true, down: true });
+    expect(h.pool).toMatchObject({ noRunner: false, down: false }); // pool has a runner online for it
+    fleet.ciEmitted = {};
+    expect(fleet.health()['pool-orb'].down).toBe(false);
+    fleet.ciEmitted = { Orbit: { queued: 1, running: 0 } };
+    expect(fleet.health()['pool-orb'].down).toBe(false); // a new wait starts its own grace
     rmSync(dir, { recursive: true });
   });
 
