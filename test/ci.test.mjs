@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { Alerts, OVERRUN_GRACE_MS, RELEASE_WAIT_MS, STALE_REMIND_MS } from '../src/watcher/alerts.mjs';
 import { FREE_WAIT_ALERT_MS } from '../src/watcher/box.mjs';
 import { busyCores, Cpu } from '../src/watcher/cpu.mjs';
-import { Fleet, foldRegistrations } from '../src/watcher/fleet.mjs';
+import { Fleet, foldRegistrations, normFleet, orgPath, queueRepos, runnerSlot } from '../src/watcher/fleet.mjs';
 import { RELAY_STALE_MS, relayState } from '../src/watcher/index.mjs';
 import { dockName, Pushes, pushTarget, stepsOnce } from '../src/watcher/pushes.mjs';
 
@@ -293,6 +293,188 @@ describe('fleet health: runners online / expected per repo', () => {
     expect(fleet.ciRunFor({})).toBe(false);
     fleet.remote = { orb: { runs: [], error: 'rate limited' } };
     expect(fleet.ciRunFor({ sha: '3837a3147' })).toBe(false);
+    rmSync(dir, { recursive: true });
+  });
+});
+
+describe('org pools: one fleet serving several repos', () => {
+  const ORG = 'example-org';
+  const POOLS = [
+    {
+      fleet: 'pool-orb',
+      org: ORG,
+      slots: 3,
+      serves: [{ repo: `${ORG}/orbit-core`, label: 'orb-local', local: 'Orbit' }],
+    },
+    {
+      fleet: 'pool',
+      org: ORG,
+      slots: 3,
+      serves: [
+        { repo: `${ORG}/orbit-core`, label: 'orb-local', local: 'Orbit' },
+        { repo: `${ORG}/ledgerly`, label: 'ledger-local', local: 'ledgerly' },
+      ],
+    },
+  ];
+  const make = (fleets = POOLS) => {
+    const dir = mkdtempSync(join(tmpdir(), 'fg-pool-'));
+    const events = [];
+    const fleet = new Fleet({ emit: (e) => events.push(e), historyFile: join(dir, 'h.json'), fleets });
+    return { dir, events, fleet };
+  };
+
+  it('normFleet and queueRepos: a repo two pools serve is polled once, with every label they take', () => {
+    expect(normFleet({ fleet: 'orb', repo: 'o/r', label: 'orb-local', local: 'Orbit', slots: 6 })).toMatchObject({
+      key: 'Orbit',
+      org: null,
+      serves: [{ repo: 'o/r', label: 'orb-local', local: 'Orbit' }],
+    });
+    const pool = normFleet({ fleet: 'pool', org: ORG, serves: [{ repo: 'o/r', label: 'x' }, null] });
+    expect(pool).toMatchObject({ key: 'pool', local: null, org: ORG, serves: [] }); // an entry missing its local is dropped
+    expect(queueRepos(POOLS.map(normFleet))).toEqual([
+      { repo: `${ORG}/orbit-core`, local: 'Orbit', labels: ['orb-local'] },
+      { repo: `${ORG}/ledgerly`, local: 'ledgerly', labels: ['ledger-local'] },
+    ]);
+  });
+
+  it('runnerSlot: the fleet a runner name carries, anchored, so pool never claims pool-orb', () => {
+    expect(runnerSlot('pool-orb-local-2-1797')).toEqual({ fleet: 'pool-orb', slot: 2 });
+    expect(runnerSlot('pool-local-3-1797')).toEqual({ fleet: 'pool', slot: 3 });
+    expect(runnerSlot('orb-local-1-1797')).toEqual({ fleet: 'orb', slot: 1 });
+    expect(runnerSlot('GitHub Actions 12')).toBeNull();
+    expect(runnerSlot(undefined)).toBeNull();
+  });
+
+  it('orgPath: a plain login only, so the token never goes to another API path', () => {
+    expect(orgPath(ORG)).toBe('/orgs/example-org');
+    for (const bad of ['a/b', '..', 'x?y', '']) expect(() => orgPath(bad)).toThrow(/organisation/);
+  });
+
+  it('health is keyed by the pool, counts the runs of every repo it serves, and only the pools configured show', () => {
+    const { dir, fleet } = make();
+    fleet.dockerUp = { 'pool-orb': 3, pool: 2, calpa: 0 };
+    fleet.ciEmitted = { Orbit: { queued: 1, running: 1 }, ledgerly: { queued: 2, running: 0 } };
+    const h = fleet.health();
+    expect(Object.keys(h).sort()).toEqual(['pool', 'pool-orb']); // a retired fleet's leftovers are not a row
+    expect(h['pool-orb']).toMatchObject({
+      fleet: 'pool-orb',
+      online: 3,
+      expected: 3,
+      queued: 1,
+      running: 1,
+      down: false,
+    });
+    expect(h.pool).toMatchObject({ online: 2, expected: 3, queued: 3, running: 1, down: true });
+    rmSync(dir, { recursive: true });
+  });
+
+  it("registrations: the org's runners by this pool's name, never another pool's; no org read leaves Docker's count", async () => {
+    const { dir, fleet } = make();
+    const calls = [];
+    fleet.gh = async (url) => {
+      calls.push(url);
+      return {
+        runners: [
+          { name: 'pool-local-1-10', status: 'online' },
+          { name: 'pool-local-1-9', status: 'offline' },
+          { name: 'pool-orb-local-1-10', status: 'online' },
+          { name: 'pool-orb-local-2-10', status: 'online' },
+        ],
+      };
+    };
+    const [orb, pool] = fleet.fleets;
+    await fleet.pollRegistrations(pool);
+    await fleet.pollRegistrations(orb);
+    expect(calls).toEqual([
+      '/orgs/example-org/actions/runners?per_page=100',
+      '/orgs/example-org/actions/runners?per_page=100',
+    ]);
+    expect(fleet.registered.pool).toEqual({ online: 1, expected: 3, stale: 1 });
+    expect(fleet.registered['pool-orb']).toEqual({ online: 2, expected: 3, stale: 0 });
+    fleet.gh = async () => {
+      throw new Error('GitHub 403');
+    };
+    await fleet.pollRegistrations(pool);
+    expect(fleet.registered.pool).toBeUndefined();
+    rmSync(dir, { recursive: true });
+  });
+
+  it('pollGitHub: each repo polled once; a finished job is recorded under the pool that ran it, a busy slot under its repo', async () => {
+    const { dir, fleet, events } = make();
+    fleet.token = 't';
+    const runsFor = { orbit: 0, ledgerly: 0 };
+    const job = (over) => ({
+      id: 1,
+      name: 'unit',
+      labels: ['orb-local'],
+      status: 'completed',
+      conclusion: 'success',
+      ...over,
+    });
+    fleet.gh = async (url) => {
+      if (url.startsWith('/orgs/')) throw new Error('GitHub 403');
+      const repo = url.includes('/ledgerly/') ? 'ledgerly' : 'orbit';
+      if (url.includes('status=queued')) {
+        runsFor[repo]++;
+        return { workflow_runs: [] };
+      }
+      if (url.includes('status=in_progress'))
+        return {
+          workflow_runs:
+            repo === 'orbit' ? [{ id: 7, name: 'CI', head_branch: 'dev', head_sha: 'abc', run_attempt: 1 }] : [],
+        };
+      return {
+        jobs: [
+          job({
+            started_at: '2026-12-08T02:00:00Z',
+            completed_at: '2026-12-08T02:01:30Z',
+            runner_name: 'pool-local-2-55',
+          }),
+          job({
+            id: 2,
+            name: 'e2e',
+            status: 'in_progress',
+            conclusion: null,
+            started_at: '2026-12-08T02:58:00Z',
+            runner_name: 'pool-orb-local-1-56',
+          }),
+        ],
+      };
+    };
+    await fleet.pollGitHub();
+    expect(runsFor).toEqual({ orbit: 1, ledgerly: 1 }); // two pools serve Orbit; it is still read once
+    expect(fleet.history).toEqual([
+      expect.objectContaining({ fleet: 'pool', slot: 2, job: 'unit', ms: 90_000, result: 'Succeeded' }),
+    ]);
+    expect(fleet.ciEmitted.Orbit).toEqual({ queued: 0, running: 1 });
+    expect(fleet.githubJobOnSlot('pool-orb', 1)).toMatchObject({ name: 'e2e', repo: 'Orbit', runId: 7, branch: 'dev' });
+    expect(fleet.githubJobOnSlot('pool', 1)).toBeNull(); // slot 1 of the OTHER pool
+    // a new pool's ETA borrows the job's time from whichever fleet ran it
+    expect(fleet.typicalFor('pool-orb', 'unit')).toBe(90_000);
+    fleet.procs = {
+      dockerOk: true,
+      docker: async () => [{ id: 'a', name: 'pool-orb-ci-runner-1', fleet: 'pool-orb' }],
+    };
+    fleet.now = () => Date.parse('2026-12-08T03:00:00Z');
+    await fleet.pollDocker();
+    const busy = events.filter((e) => e.type === 'runner' && e.name === 'pool-orb-1').at(-1);
+    expect(busy).toMatchObject({ state: 'busy', job: 'e2e', repo: 'Orbit', branch: 'dev' });
+    // the container goes: the slot is forgotten, so the snapshot no longer lists it
+    fleet.procs.docker = async () => [];
+    await fleet.pollDocker();
+    expect(fleet.snapshot().runners).toEqual([]);
+    rmSync(dir, { recursive: true });
+  });
+
+  it('an idle pool slot is shown under the pool, and moves to the repo whose job it takes', () => {
+    const { dir, fleet, events } = make();
+    fleet.updateRunner('pool-1', 'pool', { status: 'idle' }, T0);
+    expect(events.at(-1)).toMatchObject({ name: 'pool-1', repo: 'pool', state: 'idle' });
+    fleet.updateRunner('pool-1', 'pool', { status: 'busy', job: 'unit', startedAt: iso(T0), repo: 'ledgerly' }, T0);
+    expect(events.at(-1)).toMatchObject({ name: 'pool-1', repo: 'ledgerly', state: 'busy' });
+    // straight on to the same job name from another repo: still a change
+    fleet.updateRunner('pool-1', 'pool', { status: 'busy', job: 'unit', startedAt: iso(T0), repo: 'Orbit' }, T0);
+    expect(events.at(-1)).toMatchObject({ name: 'pool-1', repo: 'Orbit', state: 'busy' });
     rmSync(dir, { recursive: true });
   });
 });

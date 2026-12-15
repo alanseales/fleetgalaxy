@@ -156,7 +156,7 @@ cp config/examples/envs.json     config/envs.json
 
 | File | What it sets |
 | ---- | ------------ |
-| `settings.json` | `orchestrator`: the session drawn as the sun, which grants the test box. `sharedChromeProfile`: the Chrome profile several sessions share through Claude in Chrome (two holders at once is a conflict). `timeZone`: the clock on both pages and in alerts. `boxLockDir`: the test-box lock directory, one file per lane (`null`: no test box). `socksDir`: Claude Code's session socket directory. `runnerFleets`, `runnerContainerLabel`, `runnerHistorySeed`: self-hosted GitHub Actions runners in Docker. The file's `_comment` documents each key. |
+| `settings.json` | `orchestrator`: the session drawn as the sun, which grants the test box. `sharedChromeProfile`: the Chrome profile several sessions share through Claude in Chrome (two holders at once is a conflict). `timeZone`: the clock on both pages and in alerts. `boxLockDir`: the test-box lock directory, one file per lane (`null`: no test box). `socksDir`: Claude Code's session socket directory. `runnerFleets`, `runnerContainerLabel`, `runnerHistorySeed`: self-hosted GitHub Actions runners in Docker, each fleet either one repo's or an org pool serving several (`org`, `serves`). The file's `_comment` documents each key. |
 | `repos.json` | Friendly labels for repo names, used in captions and the legend. |
 | `envs.json` | Apps and their lanes: local ports, staging and prod hosts, and the orchestrator's log (`orchestratorLog`), read for locks, freezes, the box queue and pacing. |
 

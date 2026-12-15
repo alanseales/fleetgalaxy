@@ -231,9 +231,12 @@ collectors (see the README's **Runners & Box** section).
   A stale lane held by a `GitHub Actions run <id>` line (Zeus's hand-written
   note of runner load) reads "stale, Zeus to clear", not "HELD by".
   Also appended to `data/alerts.jsonl`. Never a purpose, a path or a command.
-- **`fleet_health`** — runner fleet health per repo, whenever it changes:
-  `fleets` maps a repo to `{fleet, online, expected, stale, docker, busy,
-  queued, running, noRunner, down}`. `online` / `expected` count slots, not
+- **`fleet_health`** — runner fleet health per fleet, whenever it changes:
+  `fleets` maps a repo fleet's repo, or an org pool's fleet name, to `{fleet,
+  online, expected, stale, docker, busy, queued, running, noRunner, down}`. A
+  pool's `queued` and `running` add up every repo it serves. Only the fleets in
+  `runnerFleets` are listed: a retired fleet is removed from the settings, and
+  its leftover state is never read. `online` / `expected` count slots, not
   registrations: a restarted container registers again under a new suffix while
   GitHub keeps listing the dead one offline for up to a day, and those extra
   registrations are `stale`, never red. `expected` is the fleet's `slots`

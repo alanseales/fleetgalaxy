@@ -11,10 +11,63 @@ import { DATA_FILE_MODE, privateFile } from './events.mjs';
 export const GITHUB_POLL_MS = 30_000;
 export const DOCKER_POLL_MS = 10_000;
 const HISTORY_MAX = 3000;
+const RESULT = /** @type {Record<string, string>} */ ({
+  success: 'Succeeded',
+  failure: 'Failed',
+  cancelled: 'Canceled',
+});
 
-// fleet → GitHub repo → runner label → the local checkout name sessions report as their repo (settings: runnerFleets).
-export const FLEETS = SETTINGS.runnerFleets;
-const fleetOf = (name) => FLEETS.find((f) => f.fleet === name);
+/**
+ * Pure: a runnerFleets entry in one shape. A REPO fleet (`repo`, `label`, `local`) registers at one repo and serves
+ * it. An ORG POOL (`org`, `serves: [{repo, label, local}]`) registers at the organisation and takes jobs from every
+ * repo it serves, so it has no repo of its own: its health is keyed by its fleet name. Its registrations are the
+ * org's runners named `<fleet>-local-<slot>-<epoch>`, anchored at both ends, because fleet `pool` must not count a
+ * `pool-calpa-local-…` runner. @param {any} f
+ * @returns {{fleet: string, key: string, local: string|null, org: string|null, repo: string|null, label: string|null,
+ *   slots?: number, serves: {repo: string, label: string, local: string}[]}}
+ */
+export function normFleet(f) {
+  const pool = !!f.org;
+  const serves = pool
+    ? (Array.isArray(f.serves) ? f.serves : []).filter((s) => s?.repo && s.label && s.local)
+    : [{ repo: f.repo, label: f.label, local: f.local }];
+  return {
+    fleet: f.fleet,
+    key: pool ? f.fleet : f.local,
+    local: pool ? null : f.local,
+    org: pool ? f.org : null,
+    repo: pool ? null : f.repo,
+    label: pool ? null : f.label,
+    slots: f.slots,
+    serves,
+  };
+}
+
+/**
+ * Pure: every repo the fleets serve, once, with each label any fleet takes its jobs by. Two pools serving one repo
+ * would otherwise poll it twice. @param {ReturnType<typeof normFleet>[]} fleets
+ * @returns {{repo: string, local: string, labels: string[]}[]}
+ */
+export function queueRepos(fleets) {
+  /** @type {Map<string, {repo: string, local: string, labels: string[]}>} */
+  const out = new Map();
+  for (const f of fleets)
+    for (const s of f.serves) {
+      const q = out.get(s.repo) || { repo: s.repo, local: s.local, labels: [] };
+      if (!q.labels.includes(s.label)) q.labels.push(s.label);
+      out.set(s.repo, q);
+    }
+  return [...out.values()];
+}
+
+/** Pure: the fleet and slot a runner name carries, `<fleet>-local-<slot>-<epoch>`. @param {unknown} name */
+export function runnerSlot(name) {
+  const m = String(name ?? '').match(/^(.+)-local-(\d+)-\d+$/);
+  return m ? { fleet: m[1], slot: Number(m[2]) } : null;
+}
+
+// fleet → where it registers → the repos it serves (settings: runnerFleets).
+export const FLEETS = SETTINGS.runnerFleets.map(normFleet);
 
 /** The only host the GitHub token is ever sent to. */
 export const GITHUB_API = 'https://api.github.com';
@@ -27,6 +80,11 @@ export function repoPath(repo) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(String(repo)) || parts.some((p) => /^\.+$/.test(p)))
     throw new Error(`not an owner/name GitHub repo: ${String(repo).slice(0, 80)}`);
   return `/repos/${repo}`;
+}
+/** Pure: an organisation login → `/orgs/login`, or a throw, for the same reason as repoPath. @param {string} org */
+export function orgPath(org) {
+  if (!/^[\w-]+$/.test(String(org))) throw new Error(`not a GitHub organisation: ${String(org).slice(0, 80)}`);
+  return `/orgs/${org}`;
 }
 
 /**
@@ -87,10 +145,12 @@ export function foldRunnerLog(lines, state = { status: 'starting' }) {
 export class Fleet {
   /**
    * @param {{emit: (ev: any) => void, historyFile: string, seedFrom?: string, whoPushed?: (createdMs: number, repoHint: string) => string|null, now?: () => number,
-   *   procs?: {docker: () => Promise<{id: string, name: string, fleet: string}[]>, dockerOk: boolean}}} opts
+   *   procs?: {docker: () => Promise<{id: string, name: string, fleet: string}[]>, dockerOk: boolean}, fleets?: any[]}} opts
    */
   constructor(opts) {
     this.emit = opts.emit;
+    this.fleets = opts.fleets ? opts.fleets.map(normFleet) : FLEETS;
+    this.queues = queueRepos(this.fleets);
     this.now = opts.now || (() => Date.now());
     this.historyFile = opts.historyFile;
     this.whoPushed = opts.whoPushed || (() => null);
@@ -112,7 +172,7 @@ export class Fleet {
     this.recordedJobs = new Set();
     /** @type {Map<string, {name: string, repo: string, fleet: string, state: string, job: string, etaMs: number, from?: string, startedAt?: string, runId?: number, branch?: string, attempt?: number}>} */
     this.runners = new Map();
-    /** @type {Record<string, {runs: any[], error?: string}>} fleet → GitHub runs */
+    /** @type {Record<string, {runs: any[], local?: string, error?: string}>} GitHub repo → its queued and running runs */
     this.remote = {};
     /** @type {Record<string, {queued: number, running: number}>} local repo name → counts, last emitted */
     this.ciEmitted = {};
@@ -127,7 +187,7 @@ export class Fleet {
   }
 
   /**
-   * Per repo: slots online / expected (GitHub's registrations carrying the fleet's label, folded per slot; Docker's
+   * Per fleet, keyed by its repo (an org pool: by its fleet name): slots online / expected (GitHub's registrations carrying the fleet's label, folded per slot; Docker's
    * running containers when GitHub cannot be asked), dead registrations GitHub still lists (`stale`, never red), how
    * many are busy, how many runs wait, `noRunner` when runs wait and no runner is online, and `down` for either red case
    * (red on the board, an alert to Zeus).
@@ -137,16 +197,20 @@ export class Fleet {
   health() {
     /** @type {Record<string, any>} */
     const out = {};
-    for (const f of FLEETS) {
+    for (const f of this.fleets) {
       const reg = this.registered[f.fleet],
         docker = this.dockerUp[f.fleet] ?? 0,
-        c = this.ciEmitted[f.local] || { queued: 0, running: 0 };
+        c = { queued: 0, running: 0 };
+      for (const s of f.serves) {
+        c.queued += this.ciEmitted[s.local]?.queued || 0;
+        c.running += this.ciEmitted[s.local]?.running || 0;
+      }
       const online = reg ? reg.online : docker,
         expected = reg ? reg.expected : f.slots || docker,
         stale = reg ? reg.stale : 0;
       if (!expected && !c.queued && !c.running) continue; // a fleet that does not exist here
       const busy = [...this.runners.values()].filter((r) => r.fleet === f.fleet && r.state === 'busy').length;
-      out[f.local] = {
+      out[f.key] = {
         fleet: f.fleet,
         online,
         expected,
@@ -157,7 +221,7 @@ export class Fleet {
         stale,
         noRunner: c.queued > 0 && online === 0,
       };
-      out[f.local].down = fleetIsDown(out[f.local]);
+      out[f.key].down = fleetIsDown(out[f.key]);
     }
     return out;
   }
@@ -210,9 +274,16 @@ export class Fleet {
     this.historyDirty = false;
     fs.writeFile(this.historyFile, JSON.stringify(this.history), { mode: DATA_FILE_MODE }, () => {});
   }
+  /** This fleet's median for the job, else any fleet's (a new pool runs jobs the old fleets timed), else its own overall. */
   typicalFor(fleet, job) {
-    const ok = this.history.filter((h) => h.fleet === fleet && h.result !== 'Failed' && h.result !== 'Canceled');
-    return median(ok.filter((h) => h.job === job).map((h) => h.ms)) ?? median(ok.map((h) => h.ms)) ?? 120_000;
+    const ok = this.history.filter((h) => h.result !== 'Failed' && h.result !== 'Canceled');
+    const mine = ok.filter((h) => h.fleet === fleet);
+    return (
+      median(mine.filter((h) => h.job === job).map((h) => h.ms)) ??
+      median(ok.filter((h) => h.job === job).map((h) => h.ms)) ??
+      median(mine.map((h) => h.ms)) ??
+      120_000
+    );
   }
 
   // ---------- GitHub ----------
@@ -235,48 +306,75 @@ export class Fleet {
     return body;
   }
 
+  /**
+   * The history entry for a finished job. Its fleet is the one its runner name carries (a pool's job was run by the
+   * pool, whichever repo it came from), else the first fleet that takes the job's label.
+   * @param {any} j a GitHub job @param {{runId: number, workflow: string}} run @param {{labels: string[]}} q
+   */
+  historyEntry(j, run, q) {
+    const rs = runnerSlot(j.runner_name);
+    const label = q.labels.find((l) => j.labels?.includes(l));
+    return {
+      fleet: rs?.fleet ?? this.fleets.find((f) => f.serves.some((s) => s.label === label))?.fleet ?? label,
+      slot: rs?.slot ?? null,
+      job: j.name,
+      startedAt: j.started_at,
+      endedAt: j.completed_at,
+      ms: new Date(j.completed_at).getTime() - new Date(j.started_at).getTime(),
+      result: RESULT[j.conclusion] || j.conclusion,
+      runId: run.runId,
+      workflow: run.workflow,
+    };
+  }
+
   async seedHistoryFromGitHub() {
     if (!this.token || this.history.length) return;
-    for (const f of FLEETS) {
+    for (const q of this.queues) {
       try {
-        const { workflow_runs } = await this.gh(`${repoPath(f.repo)}/actions/runs?status=completed&per_page=15`);
+        const { workflow_runs } = await this.gh(`${repoPath(q.repo)}/actions/runs?status=completed&per_page=15`);
         for (const r of workflow_runs) {
-          const { jobs } = await this.gh(`${repoPath(f.repo)}/actions/runs/${r.id}/jobs?per_page=100`);
+          const { jobs } = await this.gh(`${repoPath(q.repo)}/actions/runs/${r.id}/jobs?per_page=100`);
           for (const j of jobs) {
-            if (!j.started_at || !j.completed_at || !j.labels.includes(f.label)) continue;
-            this.record({
-              fleet: f.fleet,
-              slot: Number(j.runner_name?.match(/-local-(\d+)-/)?.[1]) || null,
-              job: j.name,
-              startedAt: j.started_at,
-              endedAt: j.completed_at,
-              ms: new Date(j.completed_at).getTime() - new Date(j.started_at).getTime(),
-              result: { success: 'Succeeded', failure: 'Failed', cancelled: 'Canceled' }[j.conclusion] || j.conclusion,
-              runId: r.id,
-              workflow: r.name,
-              seeded: true,
-            });
+            if (!j.started_at || !j.completed_at || !q.labels.some((l) => j.labels?.includes(l))) continue;
+            this.record({ ...this.historyEntry(j, { runId: r.id, workflow: r.name }, q), seeded: true });
           }
         }
       } catch {
-        /* a fleet without history yet */
+        /* a repo without history yet */
       }
     }
     this.flushHistory();
   }
 
+  /** One fleet's registrations: its repo's runners by label, or the org's runners by this fleet's name. */
+  async pollRegistrations(f) {
+    try {
+      if (f.org) {
+        const { runners } = await this.gh(`${orgPath(f.org)}/actions/runners?per_page=100`);
+        const mine = (runners || []).filter((r) => runnerSlot(r.name)?.fleet === f.fleet);
+        this.registered[f.fleet] = foldRegistrations(mine, f.slots);
+      } else {
+        const { runners } = await this.gh(`${repoPath(/** @type {string} */ (f.repo))}/actions/runners?per_page=100`);
+        const mine = (runners || []).filter((r) => r.labels?.some((l) => l.name === f.label));
+        this.registered[f.fleet] = foldRegistrations(mine, f.slots);
+      }
+    } catch {
+      delete this.registered[f.fleet]; // no admin read on this repo or org: Docker's count stands in
+    }
+  }
+
   async pollGitHub() {
     if (!this.token) return;
-    await Promise.all(
-      FLEETS.map(async (f) => {
+    await Promise.all([
+      ...this.queues.map(async (q) => {
         try {
-          const [q, p] = await Promise.all([
-            this.gh(`${repoPath(f.repo)}/actions/runs?status=queued&per_page=30`),
-            this.gh(`${repoPath(f.repo)}/actions/runs?status=in_progress&per_page=30`),
+          const [qd, p] = await Promise.all([
+            this.gh(`${repoPath(q.repo)}/actions/runs?status=queued&per_page=30`),
+            this.gh(`${repoPath(q.repo)}/actions/runs?status=in_progress&per_page=30`),
           ]);
           const runs = [];
-          for (const r of [...q.workflow_runs, ...p.workflow_runs]) {
-            const { jobs } = await this.gh(`${repoPath(f.repo)}/actions/runs/${r.id}/jobs?per_page=100`);
+          for (const r of [...qd.workflow_runs, ...p.workflow_runs]) {
+            const { jobs } = await this.gh(`${repoPath(q.repo)}/actions/runs/${r.id}/jobs?per_page=100`);
             runs.push({
               runId: r.id,
               workflow: r.name,
@@ -287,69 +385,52 @@ export class Fleet {
               jobs,
             });
           }
-          this.remote[f.fleet] = { runs };
-          try {
-            const { runners } = await this.gh(`${repoPath(f.repo)}/actions/runners?per_page=100`);
-            const mine = (runners || []).filter((r) => r.labels?.some((l) => l.name === f.label));
-            this.registered[f.fleet] = foldRegistrations(mine, f.slots);
-          } catch {
-            delete this.registered[f.fleet]; // no admin read on this repo: Docker's count stands in
-          }
+          this.remote[q.repo] = { runs, local: q.local };
           for (const r of runs)
             for (const j of r.jobs) {
-              if (!j.started_at || !j.completed_at || this.recordedJobs.has(j.id) || !j.labels?.includes(f.label))
-                continue;
+              if (!j.started_at || !j.completed_at || this.recordedJobs.has(j.id)) continue;
+              if (!q.labels.some((l) => j.labels?.includes(l))) continue;
               this.recordedJobs.add(j.id);
-              this.record({
-                fleet: f.fleet,
-                slot: Number(j.runner_name?.match(/-local-(\d+)-/)?.[1]) || null,
-                job: j.name,
-                startedAt: j.started_at,
-                endedAt: j.completed_at,
-                ms: new Date(j.completed_at).getTime() - new Date(j.started_at).getTime(),
-                result:
-                  { success: 'Succeeded', failure: 'Failed', cancelled: 'Canceled' }[j.conclusion] || j.conclusion,
-                runId: r.runId,
-                workflow: r.workflow,
-              });
+              this.record(this.historyEntry(j, r, q));
             }
           if (this.recordedJobs.size > 5000) this.recordedJobs.clear();
           for (const h of this.history) {
-            if (h.fleet !== f.fleet || h.result !== 'Unknown' || !h.runId) continue;
+            if (h.result !== 'Unknown' || !h.runId) continue;
             const j = runs.find((r) => r.runId === h.runId)?.jobs.find((j) => j.name === h.job && j.conclusion);
             if (j) {
-              h.result =
-                { success: 'Succeeded', failure: 'Failed', cancelled: 'Canceled' }[j.conclusion] || j.conclusion;
+              h.result = RESULT[j.conclusion] || j.conclusion;
               this.historyDirty = true;
             }
           }
           this.githubError = null;
         } catch (e) {
-          this.remote[f.fleet] = { ...(this.remote[f.fleet] || { runs: [] }), error: String(e) };
+          this.remote[q.repo] = { ...(this.remote[q.repo] || { runs: [], local: q.local }), error: String(e) };
           this.githubError = String(e);
         }
       }),
-    );
+      ...this.fleets.map((f) => this.pollRegistrations(f)),
+    ]);
     this.emitCi();
     this.emitHealth();
     this.flushHistory();
   }
 
+  /** Per local repo: runs running, and runs waiting on a job for one of the labels its fleets take. */
   emitCi() {
     /** @type {Record<string, {queued: number, running: number}>} */
     const counts = {};
-    for (const f of FLEETS) {
-      const runs = this.remote[f.fleet]?.runs || [];
+    for (const q of this.queues) {
+      const runs = this.remote[q.repo]?.runs || [];
       const c = { queued: 0, running: 0 };
       for (const r of runs) {
         const anyRunning = r.jobs.some((j) => j.status === 'in_progress');
         const anyQueued = r.jobs.some(
-          (j) => ['queued', 'waiting', 'pending'].includes(j.status) && j.labels?.includes(f.label),
+          (j) => ['queued', 'waiting', 'pending'].includes(j.status) && q.labels.some((l) => j.labels?.includes(l)),
         );
         if (anyRunning) c.running++;
         else if (anyQueued) c.queued++;
       }
-      counts[f.local] = c;
+      counts[q.local] = c;
     }
     for (const [repo, c] of Object.entries(counts)) {
       const prev = this.ciEmitted[repo];
@@ -396,14 +477,16 @@ export class Fleet {
               runId: job.runId,
               branch: job.branch,
               attempt: job.attempt,
+              repo: job.repo,
             }
           : { status: 'idle' },
         now,
       );
     }
     for (const [name, r] of this.runners) {
-      if (!live.has(name) && r.state !== 'gone') {
-        r.state = 'gone';
+      if (!live.has(name)) {
+        // forgotten, not kept as "gone": a slot that comes back starts afresh, and a retired fleet leaves the board
+        this.runners.delete(name);
         this.emit({
           type: 'runner',
           name,
@@ -430,28 +513,38 @@ export class Fleet {
     );
   }
 
-  /** The in-progress GitHub job running on `fleet` slot N, if the last poll saw one. */
+  /**
+   * The in-progress GitHub job running on `fleet` slot N, if the last poll saw one, from whichever repo it came: a
+   * pool's slot runs any repo's job. `repo` is the local name of the repo the job is for.
+   */
   githubJobOnSlot(fleet, slot) {
-    for (const r of this.remote[fleet]?.runs || []) {
-      for (const j of r.jobs || []) {
-        if (j.status !== 'in_progress') continue;
-        const m = j.runner_name?.match(/-local-(\d+)-/);
-        if (m && Number(m[1]) === slot) return { ...j, runId: r.runId, branch: r.branch, attempt: r.attempt };
+    for (const { runs, local } of Object.values(this.remote)) {
+      for (const r of runs || []) {
+        for (const j of r.jobs || []) {
+          if (j.status !== 'in_progress') continue;
+          const rs = runnerSlot(j.runner_name);
+          if (rs && rs.fleet === fleet && rs.slot === slot)
+            return { ...j, runId: r.runId, branch: r.branch, attempt: r.attempt, repo: local };
+        }
       }
     }
     return null;
   }
 
-  /** Emits a runner event when the slot's state or job changed. */
+  /**
+   * Emits a runner event when the slot's state, job or repo changed. A busy slot belongs to its job's repo; an idle one
+   * to its fleet's repo, or for an org pool, the pool's own name.
+   */
   updateRunner(name, fleet, state, now) {
-    const f = fleetOf(fleet);
-    const repo = f ? f.local : fleet;
+    const f = this.fleets.find((x) => x.fleet === fleet);
     const busy = state.status === 'busy';
+    const repo = (busy && state.repo) || f?.key || fleet;
     const job = busy ? state.job : '';
     let r = this.runners.get(name);
-    const changed = !r || (r.state === 'busy') !== busy || r.job !== job;
+    const changed = !r || (r.state === 'busy') !== busy || r.job !== job || r.repo !== repo;
     if (!r) this.runners.set(name, (r = { name, repo, fleet, state: 'idle', job: '', etaMs: 0 }));
     if (!changed) return;
+    r.repo = repo;
     r.state = busy ? 'busy' : 'idle';
     r.job = job;
     r.startedAt = busy ? state.startedAt : undefined;
