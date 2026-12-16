@@ -169,8 +169,8 @@ session can keep:
   `Name: purpose` means held by that session. A lane file's mtime is when it was taken.
 - **Orchestrator log**: lines such as `BOX <name>`, `Queue: a, b`, `DEV FROZEN`, `X holds browser` and
   `usage pacing: … action: down` drive the queue, freezes, browser locks and the throttled / parked states.
-- **Alerts** (`src/watcher/alerts.mjs`) go to `data/alerts.jsonl`; `scripts/relay.sh` prints each new one, so an
-  orchestrator can run it under Claude Code's Monitor tool and hear about a stale lane, an overrun or a queue with no
+- **Alerts** (`src/watcher/alerts.mjs`) go to `data/alerts.jsonl`; `scripts/relay.sh` prints each new one once (only alerts newer than
+  the last it printed, so the server's trim at start does not replay the day it keeps), so an orchestrator can run it under Claude Code's Monitor tool and hear about a stale lane, an overrun or a queue with no
   runner. It writes `data/relay.json` every 30 s, and the CI page's guards say "Watcher on since …" or "Watcher off
   since …" (with the date when it is not today). It counts as off 120 s after the last beat, and a restart within
   120 s keeps the old "since", so re-arming the relay does not read as an outage. When it reads off, click it: a dialog holds a

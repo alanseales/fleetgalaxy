@@ -1,5 +1,15 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -605,12 +615,18 @@ describe('relay: who is telling Zeus', () => {
     rmSync(dir, { recursive: true });
   });
 
-  /** Run scripts/relay.sh in a scratch tree with this data/relay.json, until it writes its first beat; the file after. */
-  async function relayOnce(/** @type {string | null} */ before) {
-    const root = mkdtempSync(join(tmpdir(), 'fg-relaysh-'));
+  /** A scratch tree holding a copy of scripts/relay.sh and an empty data/: never the real install's data. */
+  function scratchRelay(/** @type {string} */ prefix) {
+    const root = mkdtempSync(join(tmpdir(), prefix));
     mkdirSync(join(root, 'scripts'));
     mkdirSync(join(root, 'data'));
     copyFileSync(new URL('../scripts/relay.sh', import.meta.url), join(root, 'scripts/relay.sh'));
+    return root;
+  }
+
+  /** Run scripts/relay.sh in a scratch tree with this data/relay.json, until it writes its first beat; the file after. */
+  async function relayOnce(/** @type {string | null} */ before) {
+    const root = scratchRelay('fg-relaysh-');
     const f = join(root, 'data/relay.json');
     if (before !== null) writeFileSync(f, before);
     const kid = spawn('sh', [join(root, 'scripts/relay.sh')], { detached: true, stdio: 'ignore' });
@@ -639,13 +655,67 @@ describe('relay: who is telling Zeus', () => {
     expect(Date.parse(junk.since)).toBeGreaterThanOrEqual(Math.floor(t0 / 1000) * 1000);
   }, 60_000); // four shell runs, each waited on by its beat: the default 5 s was a clock, not the condition
 
+  it('relay.sh prints only alerts newer than its start and than the last it printed, so a rewritten file is not replayed', async () => {
+    const root = scratchRelay('fg-relayfeed-');
+    const alerts = join(root, 'data/alerts.jsonl');
+    const line = (/** @type {string} */ kind, /** @type {number} */ t) => `${JSON.stringify({ kind, at: iso(t) })}\n`;
+    const old = line('yesterday', Date.now() - 19 * 3600_000);
+    writeFileSync(alerts, old);
+    const kid = spawn('sh', [join(root, 'scripts/relay.sh')], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    let out = '';
+    kid.stdout.on('data', (b) => {
+      out += b;
+    });
+    try {
+      await until(() => existsSync(join(root, 'data/relay.json')), { what: 'relay.sh starting' });
+      await new Promise((r) => setTimeout(r, 1100)); // past the start's second: a later alert is newer than it
+      appendFileSync(alerts, line('first', Date.now()));
+      await until(() => out.includes('"first"'), { what: 'the first new alert' });
+      // the server's trim at start: the whole file rewritten (tmp + rename) with the day it keeps, old alerts included
+      const t = `${alerts}.tmp`;
+      writeFileSync(t, old + readFileSync(alerts, 'utf8'));
+      renameSync(t, alerts);
+      appendFileSync(alerts, line('second', Date.now() + 1000));
+      await until(() => out.includes('"second"'), { what: 'the alert after the rewrite' });
+      expect(
+        out
+          .trim()
+          .split('\n')
+          .map((l) => JSON.parse(l).kind),
+      ).toEqual(['first', 'second']);
+    } finally {
+      process.kill(-(/** @type {number} */ (kid.pid)), 'SIGTERM');
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it('relay.sh --filter keeps a line only when its "at" is newer than the last kept, and keeps one with no "at"', () => {
+    const lines = [
+      '{"kind":"a","at":"2026-12-15T05:00:00.000Z"}',
+      '{"kind":"b","at":"2026-12-16T01:00:00.500Z"}',
+      '{"kind":"b-again","at":"2026-12-16T01:00:00.500Z"}',
+      '{"kind":"c","at":"2026-12-16T01:00:01Z"}',
+      'not json',
+      '{"kind":"d","at":"2026-12-16T00:59:00.000Z"}',
+    ];
+    const root = scratchRelay('fg-relayfilter-');
+    try {
+      const got = execFileSync('sh', [join(root, 'scripts/relay.sh'), '--filter', '2026-12-16T01:00:00.000Z'], {
+        input: `${lines.join('\n')}\n`,
+        encoding: 'utf8',
+        timeout: 10_000, // a relay.sh without --filter would start relaying instead of returning
+      });
+      expect(got.trim().split('\n')).toEqual([lines[1], lines[3], 'not json']);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('relay.sh --check prints on for a beat under 120 s old and off otherwise, and starts nothing', () => {
-    const root = mkdtempSync(join(tmpdir(), 'fg-relaycheck-'));
-    mkdirSync(join(root, 'scripts'));
-    mkdirSync(join(root, 'data'));
-    copyFileSync(new URL('../scripts/relay.sh', import.meta.url), join(root, 'scripts/relay.sh'));
+    const root = scratchRelay('fg-relaycheck-');
     const f = join(root, 'data/relay.json');
-    const check = () => execFileSync('sh', [join(root, 'scripts/relay.sh'), '--check'], { encoding: 'utf8' }).trim();
+    const check = () =>
+      execFileSync('sh', [join(root, 'scripts/relay.sh'), '--check'], { encoding: 'utf8', timeout: 10_000 }).trim();
     try {
       expect(check()).toBe('off'); // no file
       const t0 = Date.now();
