@@ -372,10 +372,25 @@ export class SessionTracker {
     return anc ? map.get(anc) || null : null;
   }
 
-  /** What the test-box tile needs about a holder: its pid, cwd and last message, by name. @param {string} name */
+  /**
+   * What the test-box tile needs about a holder: its pid, cwd and last message, by name. A name no session answers to
+   * whose leading words name a live one ("Zeus agents", "Zeus bug agents" while Zeus runs) is that session's team: its
+   * subagents' runs sit in the session's process tree, so its pid and cwd say whose they are (a hold by such a name
+   * once read stale while its suite ran). Its last message is the session's own, not the team's: left out.
+   * @param {string} name
+   */
   holderInfo(name) {
     const s = this.byName(name);
-    return s ? { pid: s.pid, cwd: s.cwd, lastSummary: s.lastSummary } : null;
+    if (s) return { pid: s.pid, cwd: s.cwd, lastSummary: s.lastSummary };
+    const words = String(name || '')
+      .trim()
+      .split(/[\s_-]+/);
+    for (let k = words.length - 1; k >= 1; k--) {
+      const lead = this.canonicalName(words.slice(0, k).join(' '));
+      const team = lead ? this.byName(lead) : null;
+      if (team?.alive && team.pid) return { pid: team.pid, cwd: team.cwd };
+    }
+    return null;
   }
 
   /**

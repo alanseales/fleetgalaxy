@@ -772,6 +772,25 @@ describe('SessionTracker never says "unknown"', () => {
     expect(h.t.canonicalName('daterot')).toBeNull(); // nothing fuzzier than case and separators
     expect(h.t.canonicalName('')).toBeNull();
   });
+
+  it("a holder named for a session's team (its leading words name a live session) gets that session's pid and cwd", () => {
+    const h = harness({
+      entries: [
+        entry(100, 'Zeus', '/x/code/Orbit', 'sid-a'),
+        entry(200, 'Lumen Camera', '/x/code/lumen-live', 'sid-b'),
+      ],
+    });
+    h.t.tick();
+    // a team lane: its suite runs in Zeus's process tree, so Zeus's pid is what credits the run to the holder
+    expect(h.t.holderInfo('Zeus agents')).toEqual({ pid: 100, cwd: '/x/code/Orbit' });
+    expect(h.t.holderInfo('Zeus bug agents')).toEqual({ pid: 100, cwd: '/x/code/Orbit' });
+    expect(h.t.holderInfo('zeus-agents')).toEqual({ pid: 100, cwd: '/x/code/Orbit' });
+    expect(h.t.holderInfo('Lumen Camera agents')).toEqual({ pid: 200, cwd: '/x/code/lumen-live' });
+    expect(h.t.holderInfo('Zeus')).toMatchObject({ pid: 100 }); // a session's own name is itself
+    expect(h.t.holderInfo('Lumen')).toBeNull(); // only leading whole words of a longer claim, never a shorter one
+    expect(h.t.holderInfo('Orbit agents')).toBeNull(); // no session answers to the lead
+    expect(h.t.holderInfo('')).toBeNull();
+  });
 });
 
 describe('SessionTracker idle teammates', () => {
