@@ -1069,7 +1069,24 @@ describe.skipIf(!chromium)('page renders hostile watcher data as inert text', ()
     const page = await browser.newPage({ viewport: { width: 2000, height: 1340 } });
     await page.goto(`${base}/`, { waitUntil: 'load' });
     await page.waitForFunction(() => window.__fg?.live?.hydrated, null, { timeout: 10_000 });
-    await page.waitForTimeout(7000);
+    // The sun and the clouds ease a fraction of the way each frame, so a slow runner (few frames) takes longer to
+    // arrive: wait until they have, not for a fixed time (a 7 s wait left Zeus 4.8 px short on CI).
+    await page.waitForFunction(
+      () => {
+        const z = sessions.get('Zeus'),
+          goal = window.__fg.live.goal || {};
+        const sunHome = Math.hypot(z.x - innerWidth / 2, z.y - innerHeight * 0.45) < 1;
+        const keys = Object.keys(goal);
+        return (
+          sunHome &&
+          keys.length >= 7 &&
+          keys.every((k) => anchors[k] && Math.hypot(anchors[k].x - goal[k].x, anchors[k].y - goal[k].y) < 2)
+        );
+      },
+      null,
+      { timeout: 45_000 },
+    );
+    await page.waitForTimeout(500); // captions follow their anchors
     const r = await page.evaluate(() => {
       const z = sessions.get('Zeus');
       return {
