@@ -328,7 +328,12 @@ describe('the answer cards', () => {
     const p = off.guards[2].watcherPrompt;
     expect(p).toContain("`sh '/home/sam/it'\\''s/fg/scripts/relay.sh'`"); // quoted so a path with a quote still runs
     expect(p).toMatch(/start it again straight away/);
-    expect(watcherPrompt('/a/relay.sh')).toBe(p.replace("/home/sam/it'\\''s/fg/scripts", '/a'));
+    // the backstop: a cron that checks the beat and restarts a Monitor whose restart was lost, on the same quoted script
+    expect(p).toContain('CronCreate');
+    expect(p).toContain(
+      "run `sh '/home/sam/it'\\''s/fg/scripts/relay.sh' --check`. If it prints off, start the Monitor",
+    );
+    expect(watcherPrompt('/a/relay.sh')).toBe(p.replaceAll("/home/sam/it'\\''s/fg/scripts", '/a'));
     const on = answers({ ...base, relay: { on: true, since: iso(NOW - min(5)), script: '/a/relay.sh' } });
     expect(on.guards[2]).toEqual({ text: 'Watcher on since 03:25', level: 'ok' });
   });

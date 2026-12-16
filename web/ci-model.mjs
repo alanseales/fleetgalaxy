@@ -406,7 +406,8 @@ export function answers({ box, health, cpu, relay, now, fmtTime, orchestrator = 
 
 /**
  * Pure: the prompt that makes a Claude Code session the watcher: it runs this install's relay under the Monitor tool,
- * which keeps the board's "Watcher on" beat going and prints each alert for the session to act on.
+ * which keeps the board's "Watcher on" beat going and prints each alert for the session to act on, plus a 10-minute cron
+ * that runs `relay.sh --check` and restarts the Monitor when a restart was missed (the board then comes back by itself).
  * @param {string | undefined} script the relay's absolute path, from /api/state
  */
 export function watcherPrompt(script) {
@@ -420,6 +421,12 @@ export function watcherPrompt(script) {
     '',
     'When the Monitor stops (it times out), start it again straight away: a restart within two minutes keeps the ' +
       'board reading "Watcher on". Do not stop it unless I ask.',
+    '',
+    `Also use CronCreate to schedule this recurring prompt every 10 minutes (cron \`4-59/10 * * * *\`): "FleetGalaxy ` +
+      `watcher check: run \`${sh} --check\`. If it prints off, start the Monitor on \`${sh}\` again. If it prints on, ` +
+      'do nothing and say nothing." That brings the watcher back on its own when a restart was missed, for instance ' +
+      'because the timeout landed while this session was out of usage. Recurring jobs end after 30 days: recreate it ' +
+      'when it tells you it is running for the last time.',
   ].join('\n');
 }
 

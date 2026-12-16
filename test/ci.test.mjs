@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -638,6 +638,28 @@ describe('relay: who is telling Zeus', () => {
     const junk = await relayOnce('{"since":"x\\" ; rm -rf /","beat":"' + stamp(t0) + '"}');
     expect(Date.parse(junk.since)).toBeGreaterThanOrEqual(Math.floor(t0 / 1000) * 1000);
   }, 60_000); // four shell runs, each waited on by its beat: the default 5 s was a clock, not the condition
+
+  it('relay.sh --check prints on for a beat under 120 s old and off otherwise, and starts nothing', () => {
+    const root = mkdtempSync(join(tmpdir(), 'fg-relaycheck-'));
+    mkdirSync(join(root, 'scripts'));
+    mkdirSync(join(root, 'data'));
+    copyFileSync(new URL('../scripts/relay.sh', import.meta.url), join(root, 'scripts/relay.sh'));
+    const f = join(root, 'data/relay.json');
+    const check = () => execFileSync('sh', [join(root, 'scripts/relay.sh'), '--check'], { encoding: 'utf8' }).trim();
+    try {
+      expect(check()).toBe('off'); // no file
+      const t0 = Date.now();
+      writeFileSync(f, JSON.stringify({ since: stamp(t0 - 3600_000), beat: stamp(t0 - 30_000) }));
+      expect(check()).toBe('on');
+      writeFileSync(f, JSON.stringify({ since: stamp(t0 - 3600_000), beat: stamp(t0 - 200_000) }));
+      expect(check()).toBe('off');
+      writeFileSync(f, '{"beat":"not a time"}');
+      expect(check()).toBe('off');
+      expect(existsSync(join(root, 'data/alerts.jsonl'))).toBe(false); // a check is read-only: no relay was started
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('pushes: ship, gate steps, docked or turned back', () => {

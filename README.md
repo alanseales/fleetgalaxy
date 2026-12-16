@@ -174,7 +174,10 @@ session can keep:
   runner. It writes `data/relay.json` every 30 s, and the CI page's guards say "Watcher on since …" or "Watcher off
   since …" (with the date when it is not today). It counts as off 120 s after the last beat, and a restart within
   120 s keeps the old "since", so re-arming the relay does not read as an outage. When it reads off, click it: a dialog holds a
-  ready prompt, with a Copy button, that makes any Claude Code session the watcher for this install.
+  ready prompt, with a Copy button, that makes any Claude Code session the watcher for this install. A Monitor lasts at
+  most 30 minutes, so the watcher has to restart it; the prompt also sets a 10-minute cron that runs
+  `scripts/relay.sh --check` (prints `on` or `off`) and restarts the Monitor when it reads off, so a restart that was
+  missed (the timeout landed on a turn that failed, such as one out of usage) heals itself instead of staying off.
 
 None of these are needed: without them the galaxy, messages, needs-input alerts and surfaces all still work.
 
