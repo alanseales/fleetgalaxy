@@ -1340,7 +1340,10 @@ describe.skipIf(!chromium)('page renders hostile watcher data as inert text', ()
     const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
     await page.goto(`${base}/`, { waitUntil: 'load' });
     await page.waitForFunction(() => window.__fg?.live?.hydrated, null, { timeout: 10_000 });
-    await page.waitForTimeout(3500); // the planet sheet renders and vis settles at the idle floor
+    // the planet sheet renders and vis settles toward the idle floor: wait for the dim, not for a fixed time (3.5 s was
+    // not enough on a loaded CI runner), then give the sheet a frame to draw at it
+    await page.waitForFunction(() => sessions.get('quiet-one')?.vis < 0.45, null, { timeout: 20_000 });
+    await page.waitForTimeout(100);
     const r = await page.evaluate(() => {
       const n = sessions.get('quiet-one'),
         sun = sessions.get('Zeus');
