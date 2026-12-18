@@ -158,16 +158,21 @@ function connect() {
     setConn('live');
     render();
   });
+  // in the desktop widget a lost server is the app's to find again: it checks whose process holds the port before the
+  // page, and the key with it, goes back there
+  const app = (WIDGET && /** @type {any} */ (window).webkit?.messageHandlers?.offline) || null;
   es.onerror = () => {
+    if (app) es.close();
+    if (app && S.live) return app.postMessage(null);
     setConn('reconnecting…', true);
     // a refused key is not a blip: stop retrying and say how to fix it
     FG.fetch('/api/health', { cache: 'no-store' }).then(
       (/** @type {Response} */ r) => {
-        if (r.status !== 401) return;
+        if (r.status !== 401) return app?.postMessage(null);
         es.close();
         setConn(NEED_KEY, true);
       },
-      () => {},
+      () => app?.postMessage(null),
     );
   };
 }

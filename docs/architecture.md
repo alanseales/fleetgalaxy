@@ -32,7 +32,8 @@ The desktop widget is `/ci.html?widget` in a WKWebView: a borderless strip just 
 `widget/Placement.swift` is its geometry, `widget/Grip.swift` the edge you drag, `widget/main.swift` the window and the
 menu. `scripts/widget.mjs` builds it and writes the port and the path of `data/token` into its Info.plist, never the
 key: the app reads the file each time it loads the page, and only after `widget/Listener.swift` has checked that a
-process of yours is what listens on the port, so another account that takes it while the server is down gets nothing. `?widget` makes the chart fit the strip instead of keeping its
+process of yours is what listens on the port, so another account that takes it while the server is down gets nothing. When the
+page loses its event stream it tells the app, which takes the page down and makes the same check before loading it again. `?widget` makes the chart fit the strip instead of keeping its
 820px. Only that page loads in the strip; every other link opens in the browser.
 
 ## Where the data comes from

@@ -182,6 +182,29 @@ describe.skipIf(!chromium)('/ci.html?widget fits the strip', () => {
     }
   }, 60_000);
 
+  it('a lost server: the page hands over to the app and its stream never reconnects by itself', async () => {
+    const own = createServer({ events: new EventLog(join(tmp(), 'e.jsonl')), state: () => state }, { port: 0 });
+    await own.listen();
+    const page = await browser.newPage();
+    await page.addInitScript(() => {
+      window.lost = 0;
+      window.webkit = { messageHandlers: { offline: { postMessage: () => window.lost++ } } };
+      const Real = window.EventSource;
+      window.EventSource = class extends Real {
+        constructor(u) {
+          super(u);
+          window.stream = this;
+        }
+      };
+    });
+    await page.goto(`http://127.0.0.1:${own.server.address().port}/ci.html?widget=1`, { waitUntil: 'load' });
+    await page.waitForFunction(() => window.__ci.live);
+    await own.close();
+    await page.waitForFunction(() => window.lost > 0);
+    expect(await page.evaluate(() => window.stream.readyState)).toBe(2); // CLOSED, not CONNECTING
+    await page.close();
+  }, 30_000);
+
   it('in a browser the chart still keeps its 820px and scrolls', async () => {
     const page = await open('/ci.html', 420);
     expect((await sizes(page)).chart).toBeGreaterThan(300);

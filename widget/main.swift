@@ -46,7 +46,7 @@ final class Strip: NSPanel {
   override var canBecomeKey: Bool { true }
 }
 
-final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, WKNavigationDelegate {
+final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, WKNavigationDelegate, WKScriptMessageHandler {
   private let gripWidth: CGFloat = 8
   private let strip = Strip(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
   private let web = WKWebView(frame: .zero)
@@ -69,6 +69,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, WKNavigationDe
     strip.contentView?.addSubview(web)
     strip.contentView?.addSubview(grip)
     web.navigationDelegate = self
+    web.configuration.userContentController.add(self, name: "offline")
     web.underPageBackgroundColor = .black
     grip.onDrag = { [unowned self] x in
       width = Placement.width(draggedTo: x, side: Prefs.side, in: screen.visibleFrame)
@@ -128,6 +129,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, WKNavigationDe
     let e = error as NSError
     if e.domain == NSURLErrorDomain && e.code != NSURLErrorCancelled { offline() }
   }
+  /// The page lost its server (web/ci.js): off it goes, with its timers, and load() checks the port before it returns.
+  func userContentController(_: WKUserContentController, didReceive _: WKScriptMessage) { offline() }
   func webViewWebContentProcessDidTerminate(_: WKWebView) { load() }
 
   /// Only the widget's own page loads here; every other link opens in the browser.
