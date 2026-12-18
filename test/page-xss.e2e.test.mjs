@@ -325,8 +325,11 @@ describe.skipIf(!chromium)('page renders hostile watcher data as inert text', ()
     expect(r.planned).toEqual(expect.arrayContaining([mal, `Q${IMG}`]));
     expect(r.red).toEqual([expect.stringMatching(/^queued with no runner online .+–now$/)]);
     // the cards keep one height, so the page never jumps; the timeline eases when it grows
+    // found and measured in one step: $$eval and boundingBox() take two, and a redraw in between replaces the elements
     const cardHeights = () =>
-      page.$$eval('#answer .panel', (els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
+      page.evaluate(() =>
+        [...document.querySelectorAll('#answer .panel')].map((e) => Math.round(e.getBoundingClientRect().height)),
+      );
     await page.setViewportSize({ width: 760, height: 900 }); // two cards a row: where long lines used to wrap
     await page.waitForTimeout(300);
     const before = await cardHeights();
@@ -418,8 +421,10 @@ describe.skipIf(!chromium)('page renders hostile watcher data as inert text', ()
     await page.waitForTimeout(400);
     expect(await order()).toEqual(['test', 'locks', 'cpu', 'ci', 'push']);
     await page.setViewportSize({ width: 1400, height: 1800 }); // both ends of the drag on screen
-    const grip = await page.locator('.sec.push .grip').boundingBox();
-    const top = await page.locator('.sec.test').boundingBox();
+    const { grip, top } = await page.evaluate(() => {
+      const box = (sel) => document.querySelector(sel).getBoundingClientRect().toJSON();
+      return { grip: box('.sec.push .grip'), top: box('.sec.test') };
+    });
     await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
     await page.mouse.down();
     await page.mouse.move(grip.x + grip.width / 2, top.y + 10, { steps: 8 });
