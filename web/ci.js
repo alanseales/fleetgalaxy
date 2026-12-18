@@ -38,6 +38,9 @@ import {
 } from './ci-model.mjs';
 
 const FG = /** @type {any} */ (window).FG; // web/key.js: fetch and EventSource with the access key
+// `?widget`: the desktop widget's strip (widget/main.swift). The chart fits the strip's width instead of scrolling sideways.
+const WIDGET = new URLSearchParams(location.search).has('widget');
+document.documentElement.classList.toggle('widget', WIDGET);
 const NEED_KEY = 'needs its key: open the link FleetGalaxy printed at start (…/#t=…) once in this browser';
 
 // The clock and the orchestrator's name come from config/settings.json, through /api/state; until it answers, the
@@ -196,7 +199,7 @@ function blk(cls, a, w, text, title, oc, extra, bar) {
 }
 /**
  * A track whose bars never paint over each other: bars that overlap in time go to sub-rows (packRows), and a bar
- * reserves at least the width it is drawn at (MIN_BAR of the axis), so no label ever runs under another.
+ * reserves at least the width it is drawn at (BAR_MIN_PX), so no label ever runs under another.
  * @param {{from: number, to: number, args: any[]}[]} items blk's arguments, less the row @param {number} minSpan
  */
 function stackTrack(items, minSpan) {
@@ -211,7 +214,7 @@ function stackTrack(items, minSpan) {
     }),
   );
 }
-const MIN_BAR = 0.012; // a bar's CSS minimum width (6px) as a share of the narrowest track (the chart's 820px less the labels)
+const BAR_MIN_PX = 7.5; // what a bar reserves at least: its CSS minimum width (6px) and a little air
 const NARROW_PX = 630; // the narrowest a track draws: the chart's 820px less its 190px labels
 const JOB_MIN_PX = 6; // a job line draws at least 3px wide; packed as 6 so two never touch
 const JOB_TOP = 8; // the first job row's top, px, and the pitch between rows (a 4px line, a 2px gap): ci.css agrees
@@ -222,8 +225,10 @@ const MARK_PX = 14; // how far a rail's marker reaches past its end, with a litt
 function trackPx() {
   const c = chartEl();
   const lbl = Number.parseFloat(getComputedStyle(c).getPropertyValue('--lbl')) || 190;
-  return Math.max(NARROW_PX, c.clientWidth - lbl);
+  return Math.max(WIDGET ? 100 : NARROW_PX, c.clientWidth - lbl);
 }
+/** The width that packing works to: the narrowest a track can be, so a resize never re-packs; in the widget, its width now. */
+const packPx = () => (WIDGET ? trackPx() : NARROW_PX);
 
 function render() {
   const st = S.state;
@@ -233,7 +238,7 @@ function render() {
   const end = now + AFTER_MS;
   const P = (/** @type {number} */ t) => pct(t, start, end);
   const W = (/** @type {number} */ a, /** @type {number} */ b) => Math.max(0, P(b) - P(a));
-  const minSpan = (end - start) * MIN_BAR;
+  const minSpan = (end - start) * (BAR_MIN_PX / packPx());
   bars = new Map();
   const repoOf = (/** @type {string} */ name) => (st.sessions || []).find((/** @type {any} */ s) => s.name === name)?.repo;
   renderWaiting(st.sessions || [], now);
@@ -523,7 +528,7 @@ function render() {
     const f = r.fleet || fleetOfRunner(r.name);
     if (!fleets.has(f)) fleets.set(f, { repo: r.repo || f, h: null });
   }
-  const minJob = (end - start) * (JOB_MIN_PX / NARROW_PX);
+  const minJob = (end - start) * (JOB_MIN_PX / packPx());
   for (const [f, { repo, h: hh }] of fleets) {
     const spells = (down[repo] || []).filter((d) => d.to >= start);
     const chip = fleetChip(hh, spells);
@@ -587,8 +592,8 @@ function render() {
   // back; one still going is a dashed rail with what it is at written above it
   const pl = pushLanes(st.pushes, S.push, now).filter((x) => x.pushes.some((p) => p.to >= start));
   if (pl.length) {
-    const pad = (end - start) * (MARK_PX / NARROW_PX); // a marker overhangs its rail's end
-    const minRail = (end - start) * (24 / NARROW_PX); // and a rail is at least a 24px target
+    const pad = (end - start) * (MARK_PX / packPx()); // a marker overhangs its rail's end
+    const minRail = (end - start) * (24 / packPx()); // and a rail is at least a 24px target
     const pushLanesDrawn = pl.map((x) => {
       const ps = x.pushes.filter((p) => p.to >= start);
       // a push that overlaps another (a still-flying approach beside its turned-back one) gets a row of its own

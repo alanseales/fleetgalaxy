@@ -59,6 +59,24 @@ watches: everything comes from local files and local commands, and the server an
 
 Switch views with the buttons or the keys `g` and `t`.
 
+**The desktop widget** (macOS 13+)
+
+```bash
+npm run widget
+```
+
+- The CI timeline as a strip on your desktop: the full height of the screen (less the menu bar and the Dock), behind
+  your windows, on every Space.
+- **Drag its inner edge** to make it wider or narrower, from 280 points to the whole screen. The timeline always fits
+  the width.
+- Its menu-bar icon sets the width (presets or a number), left or right side, which display, whether it stays above
+  windows, and whether it starts at login. All of it is remembered.
+- It builds a small Swift app into `~/Applications/FleetGalaxy CI.app`, so it needs Apple's command line tools
+  (`xcode-select --install`). It shows the server on `PORT` (4777), which must be running; until it is, the strip says so
+  and tries again every 5 s.
+- Run it again after an update or if you move this checkout. `npm run widget -- --uninstall` removes it (turn off
+  "Start at login" first).
+
 ![FleetGalaxy in demo mode](docs/screenshots/demo.png)
 
 ## Install
@@ -243,6 +261,7 @@ npm test             # vitest: unit tests, plus Playwright end-to-end tests of b
 npm run lint         # biome
 npm run typecheck    # tsc --noEmit over the .mjs files (checkJs)
 npm run check        # all three
+npm run widget       # build, install and open the desktop widget (widget/*.swift)
 npm run screenshot   # headless Chromium against the running server for 30 s → docs/screenshots/live.png
 ```
 

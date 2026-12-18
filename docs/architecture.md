@@ -28,6 +28,12 @@ The event shapes are in [`docs/event-log.md`](event-log.md).
 stripping the layer gives the mockup back, apart from a listed set of edits. `?demo=1` runs the mockup's own
 scripted feed.
 
+The desktop widget is `/ci.html?widget` in a WKWebView: a borderless strip just above the desktop icons.
+`widget/Placement.swift` is its geometry, `widget/Grip.swift` the edge you drag, `widget/main.swift` the window and the
+menu. `scripts/widget.mjs` builds it and writes the port and the path of `data/token` into its Info.plist, never the
+key: the app reads the file each time it loads the page. `?widget` makes the chart fit the strip instead of keeping its
+820px. Only that page loads in the strip; every other link opens in the browser.
+
 ## Where the data comes from
 
 Everything is read from local files and local commands. Nothing reaches a

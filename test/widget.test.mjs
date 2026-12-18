@@ -1,0 +1,154 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { infoPlist, SOURCES } from '../scripts/widget.mjs';
+import { createServer } from '../src/server.mjs';
+import { EventLog } from '../src/watcher/events.mjs';
+import { chromium } from './browser.mjs';
+
+const swift = process.platform === 'darwin' && spawnSync('xcrun', ['--find', 'swiftc']).status === 0;
+const tmp = () => mkdtempSync(join(tmpdir(), 'fg-widget-'));
+
+describe('the widget app', () => {
+  it('Info.plist: the port and the key file path, escaped; a bad port is refused', () => {
+    const p = infoPlist({ port: 5000, tokenFile: '/a & b/<data>/token' });
+    expect(p).toContain('<key>FGPort</key><integer>5000</integer>');
+    expect(p).toContain('<string>/a &amp; b/&lt;data&gt;/token</string>');
+    expect(() => infoPlist({ port: Number('x'), tokenFile: '' })).toThrow(/not a port/);
+    expect(() => infoPlist({ port: 70_000, tokenFile: '' })).toThrow(/not a port/);
+  });
+
+  it.skipIf(!swift)(
+    'the Swift sources typecheck',
+    () => {
+      execFileSync('swiftc', ['-typecheck', ...SOURCES], { stdio: 'pipe' });
+    },
+    120_000,
+  );
+
+  it.skipIf(!swift)(
+    'the strip: full height on either side, width clamped to the display, the dragged edge under the mouse',
+    () => {
+      const dir = tmp();
+      // a display to the right of the main one, with a 40-point Dock below and a 30-point menu bar above
+      writeFileSync(
+        join(dir, 'main.swift'),
+        `import AppKit
+let a = CGRect(x: 1000, y: 40, width: 1600, height: 830)
+func show(_ r: CGRect) { print(Int(r.minX), Int(r.minY), Int(r.width), Int(r.height)) }
+show(Placement.frame(width: 400, side: .left, in: a))
+show(Placement.frame(width: 400, side: .right, in: a))
+show(Placement.frame(width: 10, side: .right, in: a))
+show(Placement.frame(width: 9999, side: .right, in: a))
+show(Placement.frame(width: .nan, side: .left, in: a))
+print(Int(Placement.width(draggedTo: 1500, side: .left, in: a)), Int(Placement.width(draggedTo: 2000, side: .right, in: a)))
+// the grip itself, in a window 300 points from the left: a drag reports the mouse's place on screen, a release ends it
+let w = NSWindow(contentRect: CGRect(x: 300, y: 0, width: 400, height: 500), styleMask: .borderless, backing: .buffered, defer: true)
+let g = Grip(frame: CGRect(x: 0, y: 0, width: 8, height: 500))
+w.contentView!.addSubview(g)
+var log: [String] = []
+g.onDrag = { log.append("drag \\(Int($0))") }
+g.onDrop = { log.append("drop") }
+func mouse(_ t: NSEvent.EventType, _ x: CGFloat) -> NSEvent {
+  NSEvent.mouseEvent(with: t, location: CGPoint(x: x, y: 9), modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber,
+    context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+}
+g.mouseDown(with: mouse(.leftMouseDown, 4))
+g.mouseDragged(with: mouse(.leftMouseDragged, -96))
+g.mouseUp(with: mouse(.leftMouseUp, -96))
+print(log.joined(separator: ", "))
+`,
+      );
+      const exe = join(dir, 'placement');
+      execFileSync('swiftc', ['-o', exe, join(dir, 'main.swift'), ...SOURCES.filter((f) => !f.endsWith('main.swift'))]);
+      expect(execFileSync(exe, { encoding: 'utf8' }).trim().split('\n')).toEqual([
+        '1000 40 400 830',
+        '2200 40 400 830',
+        '2320 40 280 830',
+        '1000 40 1600 830',
+        '1000 40 420 830',
+        '500 600',
+        'drag 204, drop',
+      ]);
+    },
+    120_000,
+  );
+});
+
+describe.skipIf(!chromium)('/ci.html?widget fits the strip', () => {
+  const now = Date.now();
+  const iso = (min) => new Date(now - min * 60_000).toISOString();
+  const state = {
+    now,
+    sessions: [{ name: 'Robin', alive: true, kind: 'interactive', repo: 'Orbit', needsInput: true, lastActivity: now }],
+    surfaces: [{ kind: 'chrome', name: 'a-shared-profile', session: 'Robin', since: now - 600_000 }],
+    fleet: {
+      runners: [{ name: 'orbit-1', fleet: 'orbit', repo: 'a-long-organisation-name/orbit' }],
+      health: {},
+    },
+    box: {
+      lanes: [
+        { lane: 1, held: true, holder: 'Robin', takenAt: iso(20), estimateMin: 30 },
+        { lane: 2, held: false },
+      ],
+      queue: ['Quill'],
+    },
+    cpu: { ts: now, busy: 5, cores: 10, pct: 50, load: [5, 5, 5] },
+  };
+  const http = createServer({ events: new EventLog(join(tmp(), 'e.jsonl')), state: () => state }, { port: 0 });
+  let browser;
+  let base;
+  beforeAll(async () => {
+    await http.listen();
+    base = `http://127.0.0.1:${http.server.address().port}`;
+    browser = await chromium.launch();
+  });
+  afterAll(async () => {
+    await browser?.close();
+    await http.close();
+  });
+  const open = async (path, width) => {
+    const page = await browser.newPage({ viewport: { width, height: 1200 } });
+    await page.goto(base + path, { waitUntil: 'load' });
+    await page.waitForSelector('#chart .sec');
+    return page;
+  };
+  const sizes = (page) =>
+    page.evaluate(() => {
+      const s = document.querySelector('.scroll');
+      const top = (sel) => document.querySelector(sel).getBoundingClientRect();
+      return {
+        page: document.documentElement.scrollWidth - innerWidth,
+        chart: s.scrollWidth - s.clientWidth,
+        // what ci.js subtracts from the chart to know a track's width, against the label column as drawn
+        labelOff: Math.round(
+          Number.parseFloat(getComputedStyle(document.getElementById('chart')).getPropertyValue('--lbl')) -
+            top('.sec.test .lane .l').width,
+        ),
+        dockCoversAnswers: top('.dock').bottom > top('#answer').top,
+      };
+    });
+
+  it('nothing scrolls sideways, and the waiting cards cover nothing, from the narrowest strip to a wide one', async () => {
+    for (const width of [272, 420, 1000]) {
+      const page = await open('/ci.html?widget=1', width);
+      await page.waitForSelector('.waitCard');
+      expect({ width, ...(await sizes(page)) }).toEqual({
+        width,
+        page: 0,
+        chart: 0,
+        labelOff: 0,
+        dockCoversAnswers: false,
+      });
+      await page.close();
+    }
+  }, 60_000);
+
+  it('in a browser the chart still keeps its 820px and scrolls', async () => {
+    const page = await open('/ci.html', 420);
+    expect((await sizes(page)).chart).toBeGreaterThan(300);
+    await page.close();
+  }, 30_000);
+});

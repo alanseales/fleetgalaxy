@@ -292,3 +292,30 @@ button.g.act { font: inherit; color: inherit; cursor: pointer; }
 button.g.act:hover, button.g.act:focus-visible { background: rgba(255,92,106,.12); }
 dialog.watcher:modal { margin: auto; inset: 0; inline-size: min(720px, 92vw); max-inline-size: none; }
 dialog.watcher pre.prompt { white-space: pre-wrap; overflow-wrap: anywhere; background: rgba(255,255,255,.05); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 12.5px; max-block-size: 50vh; overflow: auto; user-select: all; }
+
+/* The desktop widget (/ci.html?widget, widget/main.swift): a full-height strip as narrow as 270px, so everything fits its
+   width. The waiting cards sit in the page instead of over it, and the words that only explain are left out. */
+/* a real length, so ci.js reads the clamp() below as the pixels it comes to */
+@property --lbl { syntax: '<length>'; inherits: true; initial-value: 190px; }
+.widget body { max-width: none; padding: 12px 10px; }
+.widget .top { margin-bottom: 10px; }
+/* clipped: a card slides in from the side without widening the page */
+.widget .dock { position: static; inline-size: auto; margin-block-end: 10px; overflow-x: clip; }
+.widget .answer { grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); }
+.widget .answer [data-card='box'] { grid-column: 1 / -1; }
+.widget .chart { min-inline-size: 0; --lbl: clamp(88px, 27vw, 190px); }
+.widget .lane .l { overflow-wrap: anywhere; }
+.widget .lane .l .who { white-space: normal; }
+.widget .lane .l small, .widget .cpuplot .l { font-size: 11px; }
+.widget :is(.legend, .sechead p) { display: none; }
+.widget .answer .v { font-size: 14px; }
+.widget .answer .panel:not([data-card='box']) { block-size: 108px; } /* still one height each, with room for a second line */
+.widget .answer .panel:not([data-card='box']) .v { white-space: normal; }
+.widget .blk.lock { max-inline-size: calc(100% - var(--a)); }
+.widget .axis .hours .nowlbl { translate: -70% 0; } /* NOW is three quarters along: centred, its words would leave a narrow strip */
+@media (width < 360px) {
+  .widget .sechead .moves { display: none; } /* the ⠿ handle moves a card too, by dragging or with ↑ ↓ */
+  .widget .sechead { column-gap: 2px; }
+  .widget .sechead h3 { letter-spacing: 0; }
+  .widget .panel { padding-inline: 8px; }
+}

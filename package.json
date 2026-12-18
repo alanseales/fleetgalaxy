@@ -31,6 +31,7 @@
     "lint:fix": "biome check --write .",
     "typecheck": "tsc --noEmit",
     "check": "npm run lint && npm run typecheck && npm test",
+    "widget": "node scripts/widget.mjs",
     "screenshot": "node scripts/headless-check.mjs",
     "prepare": "lefthook install"
   },
