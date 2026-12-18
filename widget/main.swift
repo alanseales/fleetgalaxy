@@ -102,11 +102,15 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, WKNavigationDe
 
   // MARK: the page
 
-  /// Reads the key each time, so a rotated one is picked up. It travels in the fragment, which is never sent.
+  /// Only once the port is known to be this user's server (see listens). Reads the key each time, so a rotated one is
+  /// picked up. It travels in the fragment, which is never sent.
   @objc private func load() {
     retry?.invalidate()
-    let key = (try? String(contentsOfFile: tokenFile, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-    web.load(URLRequest(url: URL(string: "\(base)/ci.html?widget=1\(key.isEmpty ? "" : "#t=\(key)")")!))
+    listens(on: port) { [self] mine in
+      guard mine else { return offline() }
+      let key = (try? String(contentsOfFile: tokenFile, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+      web.load(URLRequest(url: URL(string: "\(base)/ci.html?widget=1\(key.isEmpty ? "" : "#t=\(key)")")!))
+    }
   }
 
   private func offline() {

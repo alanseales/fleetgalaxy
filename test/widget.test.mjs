@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
+import { createServer as createTcp } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -72,6 +73,41 @@ print(log.joined(separator: ", "))
         '500 600',
         'drag 204, drop',
       ]);
+    },
+    120_000,
+  );
+
+  it.skipIf(!swift)(
+    "the key goes only to this user's own listener: not to another account's, nor to a port nobody holds",
+    async () => {
+      const dir = tmp();
+      writeFileSync(
+        join(dir, 'main.swift'),
+        `import Foundation
+let port = Int(CommandLine.arguments[1])!
+listens(on: port) { mine in
+  listens(on: port, uid: getuid() + 1) { other in
+    print(mine, other)
+    exit(0)
+  }
+}
+dispatchMain()
+`,
+      );
+      const exe = join(dir, 'listens');
+      execFileSync('swiftc', [
+        '-o',
+        exe,
+        join(dir, 'main.swift'),
+        ...SOURCES.filter((f) => f.endsWith('Listener.swift')),
+      ]);
+      const held = createTcp();
+      await new Promise((r) => held.listen(0, '127.0.0.1', () => r(undefined)));
+      const { port } = held.address();
+      const ask = () => execFileSync(exe, [String(port)], { encoding: 'utf8' }).trim();
+      expect(ask()).toBe('true false');
+      await new Promise((r) => held.close(r));
+      expect(ask()).toBe('false false');
     },
     120_000,
   );

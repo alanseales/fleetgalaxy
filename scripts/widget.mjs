@@ -15,7 +15,7 @@ import { DATA_DIR } from '../src/token.mjs';
 export const APP = 'FleetGalaxy CI.app';
 export const EXE = 'FleetGalaxyCI';
 const SRC = path.resolve(new URL('../widget', import.meta.url).pathname);
-export const SOURCES = ['main.swift', 'Placement.swift', 'Grip.swift'].map((f) => path.join(SRC, f));
+export const SOURCES = ['main.swift', 'Placement.swift', 'Grip.swift', 'Listener.swift'].map((f) => path.join(SRC, f));
 
 const xml = (/** @type {string} */ s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
