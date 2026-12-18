@@ -145,8 +145,9 @@ describe.skipIf(!chromium)('/ci.html?widget fits the strip', () => {
     await browser?.close();
     await http.close();
   });
-  const open = async (path, width) => {
+  const open = async (path, width, at) => {
     const page = await browser.newPage({ viewport: { width, height: 1200 } });
+    if (at) await page.clock.setFixedTime(at);
     await page.goto(base + path, { waitUntil: 'load' });
     await page.waitForSelector('#chart .sec');
     return page;
@@ -181,6 +182,13 @@ describe.skipIf(!chromium)('/ci.html?widget fits the strip', () => {
       await page.close();
     }
   }, 60_000);
+
+  it('nor does an hour whose label falls on the right edge, as one does just after every hour', async () => {
+    const hour = 3_600_000;
+    const page = await open('/ci.html?widget=1', 272, Math.floor(now / hour) * hour + 60_000);
+    expect((await sizes(page)).chart).toBe(0);
+    await page.close();
+  }, 30_000);
 
   it('a lost server: the page hands over to the app and its stream never reconnects by itself', async () => {
     const own = createServer({ events: new EventLog(join(tmp(), 'e.jsonl')), state: () => state }, { port: 0 });
