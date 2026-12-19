@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer as createTcp } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -108,6 +108,46 @@ dispatchMain()
       expect(ask()).toBe('true false');
       await new Promise((r) => held.close(r));
       expect(ask()).toBe('false false');
+    },
+    120_000,
+  );
+
+  it.skipIf(!swift)(
+    "FleetGalaxy's address opens in the browser only while this user holds the port; other links always do",
+    async () => {
+      const dir = tmp();
+      writeFileSync(
+        join(dir, 'main.swift'),
+        `import Foundation
+let port = Int(CommandLine.arguments[1])!
+let own = URL(string: "http://127.0.0.1:\\(port)/ci.html")!
+func ask(_ url: URL, _ uid: uid_t, _ next: @escaping () -> Void) {
+  ifSafe(url, port: port, uid: uid, open: { print("open"); next() }, refuse: { print("refuse"); next() })
+}
+ask(own, getuid()) { ask(own, getuid() + 1) { ask(URL(string: "https://example.com/")!, getuid() + 1) { exit(0) } } }
+dispatchMain()
+`,
+      );
+      const exe = join(dir, 'safe');
+      const listener = SOURCES.filter((f) => f.endsWith('Listener.swift'));
+      execFileSync('swiftc', ['-o', exe, join(dir, 'main.swift'), ...listener]);
+      const held = createTcp();
+      await new Promise((r) => held.listen(0, '127.0.0.1', () => r(undefined)));
+      const { port } = held.address();
+      const ask = () =>
+        execFileSync(exe, [String(port)], { encoding: 'utf8' })
+          .trim()
+          .split('\n');
+      expect(ask()).toEqual(['open', 'refuse', 'open']); // ours, then as if another user's process held it
+      await new Promise((r) => held.close(r));
+      expect(ask()).toEqual(['refuse', 'refuse', 'open']);
+      // the app has no other way to the browser
+      const app = readFileSync(
+        SOURCES.find((f) => f.endsWith('main.swift')),
+        'utf8',
+      );
+      expect(app.match(/NSWorkspace\.shared\.open/g)).toHaveLength(1);
+      expect(app).toMatch(/ifSafe\(url, port: port, open: \{ NSWorkspace\.shared\.open\(url\) \}/);
     },
     120_000,
   );

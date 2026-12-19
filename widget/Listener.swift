@@ -16,3 +16,10 @@ func listens(on port: Int, uid: uid_t = getuid(), then: @escaping (Bool) -> Void
   }
   do { try lsof.run() } catch { DispatchQueue.main.async { then(false) } }
 }
+
+/// Whether a link may open in the browser. The browser keeps the key in its storage for FleetGalaxy's address, where
+/// whatever holds the port could read it: that address opens only while a process of `uid` holds the port.
+func ifSafe(_ url: URL, port: Int, uid: uid_t = getuid(), open: @escaping () -> Void, refuse: @escaping () -> Void) {
+  guard url.port == port else { return open() }
+  listens(on: port, uid: uid) { mine in mine ? open() : refuse() }
+}

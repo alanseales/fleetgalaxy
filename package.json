@@ -2,7 +2,7 @@
   "name": "fleetgalaxy",
   "version": "0.1.0",
   "private": false,
-  "description": "See every Claude Code session on your machine as a living galaxy, plus a local CI timeline",
+  "description": "See every Claude Code session on your machine as a living galaxy, plus a local CI timeline (also as a macOS desktop widget)",
   "keywords": [
     "claude-code",
     "visualization",

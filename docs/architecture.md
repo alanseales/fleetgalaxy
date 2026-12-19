@@ -34,7 +34,8 @@ menu. `scripts/widget.mjs` builds it and writes the port and the path of `data/t
 key: the app reads the file each time it loads the page, and only after `widget/Listener.swift` has checked that a
 process of yours is what listens on the port, so another account that takes it while the server is down gets nothing. When the
 page loses its event stream it tells the app, which takes the page down and makes the same check before loading it again. `?widget` makes the chart fit the strip instead of keeping its
-820px. Only that page loads in the strip; every other link opens in the browser.
+820px. Only that page loads in the strip; every other link opens in the browser, and a
+FleetGalaxy address only after the same check, because the browser keeps the key in its storage for that address.
 
 ## Where the data comes from
 

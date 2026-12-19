@@ -139,7 +139,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, WKNavigationDe
   ) {
     guard let url = action.request.url else { return decisionHandler(.cancel) }
     let own = url.absoluteString.hasPrefix("\(base)/ci.html?widget") || url.scheme == "about"
-    if !own && ["http", "https"].contains(url.scheme) { NSWorkspace.shared.open(url) }
+    if !own && ["http", "https"].contains(url.scheme) { browse(url) }
     decisionHandler(own ? .allow : .cancel)
   }
 
@@ -231,7 +231,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, WKNavigationDe
       NSAlert(error: error).runModal()
     }
   }
-  @objc private func openInBrowser() { NSWorkspace.shared.open(URL(string: "\(base)/ci.html")!) }
+  @objc private func openInBrowser() { browse(URL(string: "\(base)/ci.html")!) }
+
+  private func browse(_ url: URL) {
+    ifSafe(url, port: port, open: { NSWorkspace.shared.open(url) }, refuse: { [self] in offline() })
+  }
 }
 
 let delegate = App()
