@@ -170,7 +170,7 @@ describe('runner fleets and pushes', () => {
   it("isDown: the server's down when it says; older events read against the running containers", () => {
     expect(isDown({ online: 6, expected: 6, stale: 5, down: false })).toBe(false);
     expect(isDown({ online: 3, expected: 4, stale: 0, down: true })).toBe(true);
-    // before `down`: expected counted dead registrations (bds after its restart, 4 of 8)
+    // before `down`: expected counted dead registrations (ledgerly after its restart, 4 of 8)
     expect(isDown({ online: 4, expected: 8, docker: 4, noRunner: false })).toBe(false);
     expect(isDown({ online: 0, expected: 4, docker: 0, noRunner: false })).toBe(true); // the real outage
     expect(isDown({ online: 2, expected: 4, docker: 4, noRunner: false })).toBe(true);
@@ -185,21 +185,21 @@ describe('runner fleets and pushes', () => {
     const gap = { online: 5, expected: 6, stale: 0, down: true };
     const d = fleetDown(
       [
-        { ts: NOW - min(30), fleets: { CalendarPA: gap } },
-        { ts: NOW - min(30) + 20_000, fleets: { CalendarPA: ok } }, // 20 s: a slot between jobs
-        { ts: NOW - min(20), fleets: { CalendarPA: gap } },
-        { ts: NOW - min(17), fleets: { CalendarPA: ok } }, // 3 min: down for real
+        { ts: NOW - min(30), fleets: { Orbit: gap } },
+        { ts: NOW - min(30) + 20_000, fleets: { Orbit: ok } }, // 20 s: a slot between jobs
+        { ts: NOW - min(20), fleets: { Orbit: gap } },
+        { ts: NOW - min(17), fleets: { Orbit: ok } }, // 3 min: down for real
         {
           ts: NOW - min(10),
-          fleets: { CalendarPA: { online: 0, expected: 6, queued: 1, noRunner: true, down: true } },
+          fleets: { Orbit: { online: 0, expected: 6, queued: 1, noRunner: true, down: true } },
         },
-        { ts: NOW - min(10) + 5_000, fleets: { CalendarPA: ok } }, // a queue with no runner counts however short
-        { ts: NOW - 30_000, fleets: { CalendarPA: gap } }, // open, but only 30 s so far
+        { ts: NOW - min(10) + 5_000, fleets: { Orbit: ok } }, // a queue with no runner counts however short
+        { ts: NOW - 30_000, fleets: { Orbit: gap } }, // open, but only 30 s so far
       ],
       null,
       NOW,
     );
-    expect(d.CalendarPA).toEqual([
+    expect(d.Orbit).toEqual([
       { from: NOW - min(20), to: NOW - min(17), open: false, noRunner: false },
       { from: NOW - min(10), to: NOW - min(10) + 5_000, open: false, noRunner: true },
     ]);
@@ -208,14 +208,14 @@ describe('runner fleets and pushes', () => {
   it("a restart's dead registrations do not keep the band red once the slots are back", () => {
     const d = fleetDown(
       [
-        { ts: NOW - min(60), fleets: { bds: { online: 0, expected: 4, docker: 0, noRunner: false } } },
-        { ts: NOW - min(40), fleets: { bds: { online: 4, expected: 8, docker: 4, noRunner: false } } },
-        { ts: NOW - min(20), fleets: { bds: { online: 4, expected: 4, stale: 4, docker: 4, down: false } } },
+        { ts: NOW - min(60), fleets: { ledgerly: { online: 0, expected: 4, docker: 0, noRunner: false } } },
+        { ts: NOW - min(40), fleets: { ledgerly: { online: 4, expected: 8, docker: 4, noRunner: false } } },
+        { ts: NOW - min(20), fleets: { ledgerly: { online: 4, expected: 4, stale: 4, docker: 4, down: false } } },
       ],
-      { bds: { online: 4, expected: 4, stale: 0, docker: 4, down: false } },
+      { ledgerly: { online: 4, expected: 4, stale: 0, docker: 4, down: false } },
       NOW,
     );
-    expect(d.bds).toEqual([{ from: NOW - min(60), to: NOW - min(40), open: false, noRunner: false }]);
+    expect(d.ledgerly).toEqual([{ from: NOW - min(60), to: NOW - min(40), open: false, noRunner: false }]);
   });
 
   it('a fleet is red while offline or queued with none online, from the health events', () => {

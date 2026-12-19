@@ -265,17 +265,17 @@ describe('fleet health: runners online / expected per repo', () => {
   });
 
   it("foldRegistrations: per slot, so a restarted slot's dead registration is stale, not offline", () => {
-    const reg = (n, suffix, status) => ({ name: `calpa-local-${n}-${suffix}`, status });
-    // CalendarPA after a restart: six slots up, five dead registrations GitHub still lists
+    const reg = (n, suffix, status) => ({ name: `orb-local-${n}-${suffix}`, status });
+    // Orbit after a restart: six slots up, five dead registrations GitHub still lists
     const regs = [1, 2, 3, 4, 5, 6].map((n) => reg(n, 200 + n, 'online'));
     for (const n of [1, 2, 3, 4, 5]) regs.push(reg(n, 100 + n, 'offline'));
     expect(foldRegistrations(regs, 6)).toEqual({ online: 6, expected: 6, stale: 5 });
     expect(foldRegistrations(regs)).toEqual({ online: 6, expected: 6, stale: 5 }); // no slots setting: slots seen
     // a slot down for real: only its dead registration left
-    const down = regs.filter((r) => r.name !== 'calpa-local-5-205');
+    const down = regs.filter((r) => r.name !== 'orb-local-5-205');
     expect(foldRegistrations(down, 6)).toEqual({ online: 5, expected: 6, stale: 4 });
     // GitHub already dropped slot 5 entirely: only the slots setting still notices it
-    const gone = down.filter((r) => !r.name.startsWith('calpa-local-5-'));
+    const gone = down.filter((r) => !r.name.startsWith('orb-local-5-'));
     expect(foldRegistrations(gone, 6)).toMatchObject({ online: 5, expected: 6 });
     expect(foldRegistrations(gone)).toMatchObject({ online: 5, expected: 5 });
     // a runner name without a slot counts on its own; a bad slots setting falls back
@@ -420,7 +420,7 @@ describe('org pools: one fleet serving several repos', () => {
 
   it('health is keyed by the pool, counts the runs of every repo it serves, and only the pools configured show', () => {
     const { dir, fleet } = make();
-    fleet.dockerUp = { 'pool-orb': 3, pool: 2, calpa: 0 };
+    fleet.dockerUp = { 'pool-orb': 3, pool: 2, orb: 0 };
     fleet.ciEmitted = { Orbit: { queued: 1, running: 1 }, ledgerly: { queued: 2, running: 0 } };
     const h = fleet.health();
     expect(Object.keys(h).sort()).toEqual(['pool', 'pool-orb']); // a retired fleet's leftovers are not a row
