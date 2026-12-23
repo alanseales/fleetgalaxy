@@ -9,6 +9,7 @@ import {
   cpuRuns,
   cpuSummary,
   DEFAULT_EST_MIN,
+  dayText,
   diskReading,
   dropCard,
   fleetChip,
@@ -22,6 +23,7 @@ import {
   laneTracks,
   lockSummary,
   money,
+  moneyCard,
   moveCard,
   nearestRect,
   onlineLabel,
@@ -795,6 +797,25 @@ describe('the cards: order, collapse and summaries', () => {
     expect(money(0, 'USD')).toBe('$0.00');
     expect(wattsTop([])).toBe(100);
     expect(wattsTop([{ watts: 40 }, { watts: 151 }])).toBe(200);
+  });
+
+  it('the Money card: both totals priced, each with its own first day; never a figure it does not have', () => {
+    const now = Date.parse('2026-12-23T20:00:00Z');
+    const power = { status: 'ok', total: { kwh: 12, hours: 100, since: '2026-12-23' } };
+    const ciMinutes = { jobs: 1200, minutes: 5000, since: '2026-09-21', complete: true };
+    const settings = { powerRate: 0.25, powerCurrency: 'USD', hostedRate: 0.006 };
+    const c = moneyCard({ power, ciMinutes, settings, now });
+    expect([c.power.amount, c.power.note]).toEqual(['$3.00', 'power since Dec 23']);
+    expect([c.saved.amount, c.saved.note]).toEqual(['$30.00', 'saved since Sep 21']);
+    expect(c.saved.title).toContain('1,200 jobs, 5,000 billed minutes');
+    expect(moneyCard({ power, ciMinutes: { ...ciMinutes, complete: false }, settings, now }).saved.note).toBe(
+      'saved, still counting',
+    );
+    const bare = moneyCard({ power, ciMinutes, settings: { hostedRate: null }, now });
+    expect([bare.power.amount, bare.saved.amount]).toEqual(['12.0 kWh', null]);
+    const none = moneyCard({ power: { status: 'unsupported' }, ciMinutes: undefined, settings, now });
+    expect([none.power.amount, none.saved.amount]).toEqual([null, null]);
+    expect(dayText('2025-12-31', now)).toBe('Dec 31, 2025');
   });
 
   it('the watcher chip says the date when "since" is not today', () => {

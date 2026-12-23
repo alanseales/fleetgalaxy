@@ -15,7 +15,6 @@ const READER = fileURLToPath(new URL('./smc-watts.jxa', import.meta.url));
 const RETRY_MS = 60_000; // the reader died: try again
 const STALE_MS = 60_000; // no sample for this long: the last one is not "now"
 const MAX_SPAN_S = (2 * CPU_SAMPLE_MS) / 1000; // a sample never stands for more time than this
-const DAYS_KEPT = 400;
 const SAVE_EVERY = 6; // samples between writes of the daily totals
 
 /** @typedef {{ts: number, watts: number, secs: number, busy: number | null}} PowerSample */
@@ -193,7 +192,6 @@ export class Power {
   saveDays() {
     if (!this.daysFile || !this.unsaved) return;
     this.unsaved = 0;
-    for (const d of Object.keys(this.days).sort().slice(0, -DAYS_KEPT)) delete this.days[d];
     try {
       writePrivate(this.daysFile, `${JSON.stringify(this.days)}\n`);
     } catch {
@@ -210,17 +208,19 @@ export class Power {
     const now = this.now();
     const today = this.dayOf(now);
     const last = this.samples.last();
-    const month = { wh: 0, secs: 0 };
+    const month = { wh: 0, secs: 0 },
+      total = { wh: 0, secs: 0 };
     for (const [d, e] of Object.entries(this.days))
-      if (d.startsWith(today.slice(0, 7))) {
-        month.wh += e.wh;
-        month.secs += e.secs;
+      for (const sum of d.startsWith(today.slice(0, 7)) ? [month, total] : [total]) {
+        sum.wh += e.wh;
+        sum.secs += e.secs;
       }
     return {
       status: this.status,
       watts: last && now - last.ts <= STALE_MS ? last.watts : null,
       today: energy(this.days[today] || { wh: 0, secs: 0 }),
       month: energy(month),
+      total: { ...energy(total), since: Object.keys(this.days).sort()[0] || null },
       ...this.stats,
     };
   }

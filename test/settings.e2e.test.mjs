@@ -47,6 +47,7 @@ describe.skipIf(!chromium)('pages follow config/settings.json', () => {
     expect(j.settings).toEqual({
       powerRate: null,
       powerCurrency: 'USD',
+      hostedRate: 0.006,
       orchestrator: 'Atlas',
       sharedChromeProfile: 'Robin',
       timeZone: 'Asia/Tokyo',

@@ -368,8 +368,11 @@ export class Fleet {
 
   // ---------- GitHub ----------
 
-  /** One GitHub API read. `url` is a path on api.github.com and nothing else: the token never goes to another host. */
-  async gh(url) {
+  /**
+   * One GitHub API read. `url` is a path on api.github.com and nothing else: the token never goes to another host.
+   * @param {string} url @param {{keep?: boolean}} [opts] keep: hold the answer for its ETag; false for a path read once
+   */
+  async gh(url, { keep = true } = {}) {
     if (typeof url !== 'string' || !url.startsWith('/') || url.startsWith('//'))
       throw new Error('GitHub API path only (starting /)');
     const full = `${GITHUB_API}${url}`;
@@ -382,7 +385,7 @@ export class Fleet {
     if (!res.ok) throw new Error(`GitHub ${res.status} for ${url.replace(/\?.*/, '')}`);
     const body = await res.json();
     const etag = res.headers.get('etag');
-    if (etag) this.etagCache.set(full, { etag, body });
+    if (etag && keep) this.etagCache.set(full, { etag, body });
     return body;
   }
 

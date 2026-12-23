@@ -39,7 +39,8 @@ Open it in a browser, or also [install the CI timeline as a desktop widget](#ins
 
 **The CI timeline** (`/ci.html`)
 
-- Answer cards first: who holds the test box, who is next, the processor, CI and disk.
+- Answer cards first. **Money**: what the electricity has cost, and what GitHub's hosted runners would have charged for
+  the jobs your own runners did, each with the day it counts from. Then who holds the test box, who is next, the processor, CI and disk.
 - Then three hours back and one ahead on one axis, in six cards, each with its own colour, icon, one-line
   "what is this" and bar shape:
   - 🖥️ **Processor** (violet): `N of 24 cores busy (P%)` in its header and the cores busy over time.
@@ -189,7 +190,7 @@ cp config/examples/envs.json     config/envs.json
 
 | File | What it sets |
 | ---- | ------------ |
-| `settings.json` | `orchestrator`: the session drawn as the sun, which grants the test box. `sharedChromeProfile`: the Chrome profile several sessions share through Claude in Chrome (two holders at once is a conflict). `timeZone`: the clock on both pages and in alerts. `powerRate`, `powerCurrency`: what you pay for one kWh, all in (your electricity bill's total before credits, divided by its kWh), for the Power card's money (`null`: watts and kWh only). `boxLockDir`: the test-box lock directory, one file per lane (`null`: no test box). `socksDir`: Claude Code's session socket directory. `runnerFleets`, `runnerContainerLabel`, `runnerContainerName`, `runnerName`, `runnerHistorySeed`: self-hosted GitHub Actions runners in Docker, each fleet either one repo's or an org pool serving several (`org`, `serves`). The two name keys are templates (`{fleet}`, `{slot}`, `*`) for however your runners and their containers are named; a labelled fleet you have not listed still shows, counted from Docker. The file's `_comment` documents each key. |
+| `settings.json` | `orchestrator`: the session drawn as the sun, which grants the test box. `sharedChromeProfile`: the Chrome profile several sessions share through Claude in Chrome (two holders at once is a conflict). `timeZone`: the clock on both pages and in alerts. `powerRate`, `powerCurrency`: what you pay for one kWh, all in (your electricity bill's total before credits, divided by its kWh), for the Power and Money cards (`null`: watts and kWh only). `hostedRate`: US dollars a minute for the hosted runner you would otherwise rent (default `0.006`, GitHub's 2-core Linux price; `null`: no saved figure). `ciSince`: the first day to count jobs from, such as `2026-09-21` (`null`: the day FleetGalaxy first ran). `boxLockDir`: the test-box lock directory, one file per lane (`null`: no test box). `socksDir`: Claude Code's session socket directory. `runnerFleets`, `runnerContainerLabel`, `runnerContainerName`, `runnerName`, `runnerHistorySeed`: self-hosted GitHub Actions runners in Docker, each fleet either one repo's or an org pool serving several (`org`, `serves`). The two name keys are templates (`{fleet}`, `{slot}`, `*`) for however your runners and their containers are named; a labelled fleet you have not listed still shows, counted from Docker. The file's `_comment` documents each key. |
 | `repos.json` | Friendly labels for repo names, used in captions and the legend. |
 | `envs.json` | Apps and their lanes: local ports, staging and prod hosts, and the orchestrator's log (`orchestratorLog`), read for locks, freezes, the box queue and pacing. |
 

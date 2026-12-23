@@ -34,6 +34,7 @@ import {
   packRows,
   pct,
   plan,
+  moneyCard,
   powerCard,
   pushLanes,
   wattsTop,
@@ -303,6 +304,10 @@ function render() {
   );
 
   // the answer cards
+  const cash = moneyCard({ power: st.power, ciMinutes: st.ciMinutes, settings: st.settings, now });
+  const moneyLine = (/** @type {import('./ci-model.mjs').MoneyLine} */ l) =>
+    h('div', { class: `v ln${l.amount ? '' : ' dim'}`, title: l.title }, l.amount ? h('b', {}, l.amount) : null, h('span', { class: 's' }, l.amount ? ` ${l.note}` : l.note));
+  const moneyEl = h('div', { class: 'panel', 'data-card': 'money' }, h('h2', {}, 'Money'), moneyLine(cash.power), moneyLine(cash.saved));
   const boxCard = h(
     'div',
     { class: `panel${ans.lanes.some((l) => l.bad) ? ' bad' : ''}`, 'data-card': 'box' },
@@ -363,7 +368,7 @@ function render() {
   );
   const answer = /** @type {HTMLElement} */ (document.getElementById('answer'));
   answer.style.setProperty('--rows', String(Math.max(2, ans.lanes.length)));
-  answer.replaceChildren(boxCard, nextCard, cpuCard, ciCard, diskCard);
+  answer.replaceChildren(moneyEl, boxCard, nextCard, cpuCard, ciCard, diskCard);
 
   // push in flight
   const flying = st.pushes?.flying || [];

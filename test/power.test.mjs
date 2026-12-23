@@ -63,7 +63,11 @@ describe('power: watts every 10 s, and the energy they add up to', () => {
     let t = T0;
     const p = new Power({ ...opts, now: () => t });
     expect(p.history().map((s) => s.watts)).toEqual([50]); // the day-old one is dropped
-    expect(p.snapshot()).toMatchObject({ today: { kwh: 0.5, hours: 5 }, month: { kwh: 1.5, hours: 15 } });
+    expect(p.snapshot()).toMatchObject({
+      today: { kwh: 0.5, hours: 5 },
+      month: { kwh: 1.5, hours: 15 },
+      total: { kwh: 10.5, hours: 16, since: '2026-11-30' },
+    });
     t = Date.parse('2026-12-21T04:59:00Z'); // still the 20th in New York
     p.read('360');
     p.sample();

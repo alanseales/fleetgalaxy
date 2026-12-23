@@ -9,6 +9,7 @@ import { configFile, SETTINGS } from '../settings.mjs';
 import { privateDir } from '../token.mjs';
 import { Alerts } from './alerts.mjs';
 import { Box } from './box.mjs';
+import { CI_MINUTES_POLL_MS, CiMinutes } from './ci-minutes.mjs';
 import { CPU_SAMPLE_MS, Cpu } from './cpu.mjs';
 import { Envs, loadEnvConfig } from './envs.mjs';
 import { EventLog } from './events.mjs';
@@ -100,6 +101,13 @@ export class Watcher {
       if (ev.type === 'surface') this.envs.onSurface(ev);
       if (ev.type === 'session_gone') this.pace.forget(ev.from);
     });
+    this.ciMinutes = new CiMinutes({
+      gh: (url) => this.fleet.gh(url, { keep: false }),
+      repos: this.fleet.queues.map((q) => q.repo),
+      file: path.join(this.dataDir, 'ci-minutes.json'),
+      since: SETTINGS.ciSince,
+      rateRemaining: () => this.fleet.rateRemaining,
+    });
     this.usage = new Usage();
     this.pace = new Pace({ emit });
     this.envs.logListeners.push((lines) => this.pace.onLogLines(lines));
@@ -124,6 +132,10 @@ export class Watcher {
     this.power.start();
     this.timers.push(setInterval(() => this.power.sample(this.cpu.sample().busy), CPU_SAMPLE_MS)); // one span for both
     this.timers.push(setInterval(() => this.fleet.pollGitHub().catch(() => {}), GITHUB_POLL_MS));
+    if (this.countsMinutes()) {
+      this.ciMinutes.poll().catch(() => {});
+      this.timers.push(setInterval(() => this.ciMinutes.poll().catch(() => {}), CI_MINUTES_POLL_MS));
+    }
     this.timers.push(setInterval(() => this.usage.poll().catch(() => {}), USAGE_POLL_MS));
     this.timers.push(setInterval(() => this.events.trim(), TRIM_MS));
     this.watchDir(SESSIONS_DIR);
@@ -136,6 +148,7 @@ export class Watcher {
     this.power.stop();
     this.sessions.saveOffsets();
     this.fleet.flushHistory();
+    this.ciMinutes.save();
   }
 
   /** fs.watch nudges a tick sooner than the 2 s poll; the poll is the fallback when watch is quiet. */
@@ -178,6 +191,11 @@ export class Watcher {
     }
   }
 
+  /** Only with runners to count and a GitHub login to ask. */
+  countsMinutes() {
+    return !!this.fleet.token && this.fleet.queues.length > 0;
+  }
+
   /** @param {number} since */
   cpuHistory(since) {
     return this.cpu.history(since);
@@ -202,6 +220,7 @@ export class Watcher {
       usage: this.usage.snapshot(),
       cpu: this.cpu.snapshot(),
       power: this.power.snapshot(),
+      ciMinutes: this.countsMinutes() ? this.ciMinutes.snapshot() : null,
       pushes: this.pushes.snapshot(),
       relay: { ...relayState(path.join(this.dataDir, 'relay.json'), now), script: RELAY_SCRIPT },
       events: this.events.ring.length,

@@ -235,6 +235,7 @@ describe.skipIf(!chromium)('page renders hostile watcher data as inert text', ()
       pushes: state.pushes,
       cpu: state.cpu,
       power: state.power,
+      ciMinutes: state.ciMinutes,
       relay: state.relay,
       fleet: state.fleet,
     };
@@ -284,8 +285,10 @@ describe.skipIf(!chromium)('page renders hostile watcher data as inert text', ()
       today: { kwh: 1, hours: 10 },
       month: { kwh: 20, hours: 200 },
       last24: { kwh: 2, hours: 20 },
+      total: { kwh: 10.5, hours: 120, since: `${new Date(now).getUTCFullYear()}-12-01` },
       split: null,
     };
+    state.ciMinutes = { jobs: 900, minutes: 5000, since: `${new Date(now).getUTCFullYear()}-09-21`, complete: true };
     state.relay = { on: true, since: new Date(now - 3600_000).toISOString() };
     state.fleet = {
       runners: [
@@ -330,13 +333,14 @@ describe.skipIf(!chromium)('page renders hostile watcher data as inert text', ()
     expect(r.imgs).toBe(0);
     expect(r.pwned).toBeNull();
     expect(r.handlers).toEqual([]);
-    expect(r.cards[0]).toContain(`Lane 1 ${mal}`); // the name, as text
-    expect(r.cards[0]).toContain(`waiting on: CI ${IMG}`);
-    expect(r.cards[1]).toContain(`Q${IMG}`);
-    expect(r.cards[2]).toContain('22.0 of 24 cores · 92%');
-    expect(r.cards[3]).toContain('1 repo queued, no runner');
+    expect(r.cards[0]).toBe('Money10.5 kWh power since Dec 1$30.00 saved since Sep 21');
+    expect(r.cards[1]).toContain(`Lane 1 ${mal}`); // the name, as text
+    expect(r.cards[1]).toContain(`waiting on: CI ${IMG}`);
+    expect(r.cards[2]).toContain(`Q${IMG}`);
+    expect(r.cards[3]).toContain('22.0 of 24 cores · 92%');
+    expect(r.cards[4]).toContain('1 repo queued, no runner');
     expect(r.lanes.slice(0, 3)).toEqual(['Lane 1held · 1 in line', `Lane 2held · waiting on: CI ${IMG}`, 'Lane 3free']);
-    expect(r.cards[0]).toContain('Lane 3 free');
+    expect(r.cards[1]).toContain('Lane 3 free');
     expect(r.lanes).toContain('ledgerlyledger · 0 / 2 online · 1 queued ● down');
     // The processor is its own card, first; the test box header no longer carries the cores
     expect(r.group).toBe(

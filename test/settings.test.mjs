@@ -51,8 +51,16 @@ describe('settings', () => {
     for (const powerCurrency of ['dollars', 7, null])
       expect(mergeSettings({ powerCurrency }).powerCurrency).toBe('USD');
   });
-  it('the pages get the orchestrator, the shared profile, the clock and the price of power, nothing else', () => {
+  it('the hosted price defaults to 2-core Linux and can be off; the first day must be a real date', () => {
+    expect(mergeSettings({})).toMatchObject({ hostedRate: 0.006, ciSince: null });
+    expect(mergeSettings({ hostedRate: null }).hostedRate).toBeNull();
+    expect(mergeSettings({ hostedRate: '0.01' }).hostedRate).toBeNull();
+    expect(mergeSettings({ ciSince: '2026-09-21' }).ciSince).toBe('2026-09-21');
+    for (const ciSince of ['2026-02-30', '2026-9-1', 'soon', 5]) expect(mergeSettings({ ciSince }).ciSince).toBeNull();
+  });
+  it('the pages get the orchestrator, the shared profile, the clock and the two prices, nothing else', () => {
     expect(Object.keys(pageSettings()).sort()).toEqual([
+      'hostedRate',
       'orchestrator',
       'powerCurrency',
       'powerRate',

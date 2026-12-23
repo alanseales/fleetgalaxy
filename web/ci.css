@@ -139,8 +139,8 @@ progress::-moz-progress-bar { background: var(--bar, var(--warn)); border-radius
   .answer .v, .answer .s { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .answer .ln { display: block; }
   /* the box card's lanes get room: double width when wide, a row of its own when not */
-  @media (width >= 1100px) { .answer { grid-template-columns: 2fr repeat(4, minmax(0, 1fr)); } }
-  @media (width < 1100px) { .answer [data-card='box'] { grid-column: 1 / -1; } }
+  @media (width >= 1100px) { .answer { grid-template-columns: repeat(4, minmax(0, 1fr)); } .answer [data-card='box'] { grid-column: span 3; } } /* money and the box on top, four below: six in one row cut their words */
+  @media (width < 1100px) { .answer :is([data-card='money'], [data-card='box']) { grid-column: 1 / -1; } }
 
   /* a dark scrollbar to match the page (thumb 3.3:1 against the track) */
   html { color-scheme: dark; --sb-thumb: #4a6290; --sb-track: #070b16; scrollbar-color: var(--sb-thumb) var(--sb-track); }
@@ -307,15 +307,15 @@ dialog.watcher pre.prompt { white-space: pre-wrap; overflow-wrap: anywhere; back
 /* clipped: a card slides in from the side without widening the page */
 .widget .dock { position: static; inline-size: auto; margin-block-end: 10px; overflow-x: clip; }
 .widget .answer { grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); }
-.widget .answer [data-card='box'] { grid-column: 1 / -1; }
+.widget .answer :is([data-card='money'], [data-card='box']) { grid-column: 1 / -1; }
 .widget .chart { min-inline-size: 0; --lbl: clamp(88px, 27vw, 190px); }
 .widget .lane .l { overflow-wrap: anywhere; }
 .widget .lane .l .who { white-space: normal; }
 .widget .lane .l small, .widget .cpuplot .l { font-size: 11px; }
 .widget :is(.legend, .sechead p) { display: none; }
 .widget .answer .v { font-size: 14px; }
-.widget .answer .panel:not([data-card='box']) { block-size: 108px; } /* still one height each, with room for a second line */
-.widget .answer .panel:not([data-card='box']) .v { white-space: normal; }
+.widget .answer .panel:not([data-card='money'], [data-card='box']) { block-size: 108px; } /* still one height each, with room for a second line */
+.widget .answer .panel:not([data-card='money'], [data-card='box']) .v { white-space: normal; }
 .widget .blk.lock { max-inline-size: calc(100% - var(--a)); }
 .widget .axis .hours { overflow-x: clip; } /* an hour on the right edge is centred on it: half its label would widen the chart */
 .widget .axis .hours .nowlbl { translate: -70% 0; } /* NOW is three quarters along: centred, its words would leave a narrow strip */

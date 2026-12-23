@@ -32,6 +32,8 @@ const home = (p) => (typeof p === 'string' && p.startsWith('~/') ? path.join(os.
  *   timeZone: string,
  *   powerRate: number | null,
  *   powerCurrency: string,
+ *   hostedRate: number | null,
+ *   ciSince: string | null,
  *   boxLockDir: string | null,
  *   socksDir: string,
  *   runnerHistorySeed: string | null,
@@ -49,6 +51,8 @@ export const DEFAULTS = {
   timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   powerRate: null,
   powerCurrency: 'USD',
+  hostedRate: 0.006,
+  ciSince: null,
   boxLockDir: null,
   socksDir: '/tmp/cc-socks',
   runnerHistorySeed: null,
@@ -80,13 +84,18 @@ const validCurrency = (c) => {
   }
 };
 
+/** "2026-09-21", a day that exists. @param {unknown} d */
+const validDay = (d) =>
+  typeof d === 'string' && Number.isFinite(Date.parse(d)) && new Date(d).toISOString().slice(0, 10) === d;
+
 /** Pure: defaults overlaid with a parsed settings object; unknown keys and `_comment` are dropped. */
 export function mergeSettings(raw) {
   /** @type {any} */
   const out = { ...DEFAULTS };
   for (const k of Object.keys(DEFAULTS)) if (raw && raw[k] !== undefined) out[k] = raw[k];
   if (!validZone(out.timeZone)) out.timeZone = DEFAULTS.timeZone; // a typo'd zone would make every clock (server alerts, both pages) throw
-  if (!(typeof out.powerRate === 'number' && Number.isFinite(out.powerRate) && out.powerRate > 0)) out.powerRate = null; // no price: watts and kWh only
+  for (const k of ['powerRate', 'hostedRate']) if (!(Number.isFinite(out[k]) && out[k] > 0)) out[k] = null; // no price: no money shown
+  if (!validDay(out.ciSince)) out.ciSince = null;
   if (!validCurrency(out.powerCurrency)) out.powerCurrency = DEFAULTS.powerCurrency;
   out.boxLockDir = home(out.boxLockDir);
   out.socksDir = home(out.socksDir);
@@ -104,11 +113,12 @@ function load() {
 
 export const SETTINGS = load();
 
-/** The part of the settings the pages need: who the orchestrator is, the shared browser profile, the clock, the price of a kWh. */
+/** The part of the settings the pages need: who the orchestrator is, the shared browser profile, the clock, the prices of a kWh and of a GitHub runner's minute. */
 export const pageSettings = () => ({
   orchestrator: SETTINGS.orchestrator,
   sharedChromeProfile: SETTINGS.sharedChromeProfile,
   timeZone: SETTINGS.timeZone,
   powerRate: SETTINGS.powerRate,
   powerCurrency: SETTINGS.powerCurrency,
+  hostedRate: SETTINGS.hostedRate,
 });

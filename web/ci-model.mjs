@@ -724,6 +724,50 @@ export function money(n, currency) {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency, ...digits }).format(n);
 }
 
+/** "Sep 21" for "2026-09-21", with the year when it is not this one. @param {string} day @param {number} now */
+export function dayText(day, now) {
+  const year = day.slice(0, 4) === String(new Date(now).getUTCFullYear()) ? undefined : 'numeric';
+  return new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year }).format(Date.parse(day));
+}
+
+/**
+ * The Money card: what the electricity has cost, and what GitHub's runners would have charged for the jobs ours did.
+ * Each line says since when it counts, because the two need not have started together. `amount` null: nothing to say
+ * yet, and the note says why.
+ * @typedef {{amount: string | null, note: string, title: string}} MoneyLine
+ * @param {{power: any, ciMinutes: any, settings: any, now: number}} s
+ * @returns {{power: MoneyLine, saved: MoneyLine}}
+ */
+export function moneyCard({ power, ciMinutes: ci, settings, now }) {
+  const { powerRate, powerCurrency = 'USD', hostedRate } = settings || {};
+  const total = power?.total;
+  /** @type {MoneyLine} */
+  let spent = { amount: null, note: 'power: no reading yet', title: 'No power reading yet' };
+  if (power?.status === 'unsupported') {
+    const none = 'power: not reported here';
+    spent = { amount: null, note: none, title: 'This machine does not report its power' };
+  } else if (total?.since) {
+    const kwh = `${total.kwh.toFixed(total.kwh < 10 ? 2 : 1)} kWh`;
+    spent = {
+      amount: powerRate ? money(total.kwh * powerRate, powerCurrency) : kwh,
+      note: `power since ${dayText(total.since, now)}`,
+      title: `${kwh} over ${total.hours.toFixed(1)} h measured, the whole computer and not only CI${powerRate ? `, at ${money(powerRate, powerCurrency)} a kWh` : '. Set powerRate in config/settings.json to see money'}`,
+    };
+  }
+  /** @type {MoneyLine} */
+  let saved = { amount: null, note: 'saved: no runners', title: 'No local runners are set up, or gh is not signed in' };
+  if (!hostedRate) saved = { amount: null, note: 'saved: set hostedRate', title: 'Set hostedRate in config/settings.json' };
+  else if (ci && (ci.jobs || ci.complete)) {
+    const since = dayText(ci.since, now);
+    saved = {
+      amount: money(ci.minutes * hostedRate, 'USD'),
+      note: ci.complete ? `saved since ${since}` : 'saved, still counting',
+      title: `${ci.jobs.toLocaleString('en-US')} jobs, ${ci.minutes.toLocaleString('en-US')} billed minutes on local runners since ${since}, at $${hostedRate} a minute on GitHub's, before any minutes your plan includes and before power${ci.complete ? '' : '. Older days are still being read from GitHub, so the total will grow'}`,
+    };
+  } else if (ci && settings) saved = { amount: null, note: 'saved: counting…', title: 'Reading past runs from GitHub' };
+  return { power: spent, saved };
+}
+
 const MONTH_HOURS = 730; // 365 days / 12
 /**
  * The power card's words. Without a price (settings: powerRate) every amount is in kWh alone. Hours say how much of
