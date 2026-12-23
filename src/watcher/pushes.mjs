@@ -13,7 +13,8 @@ import { safeGit } from './repos.mjs';
 
 // git itself, not a shell whose command line mentions a push: the shell also holds what runs before and after it, its
 // variables are not filled in yet, and a script that only searches for the words is no push at all
-const PUSH = /^(?:\S*\/)?git((?:\s+(?:-[Cc]\s+\S+|--?[A-Za-z][\w-]*(?:=\S*)?))*)\s+push(?=\s|$)(.*)$/;
+// (-C and -c are kept out of the second alternative: two readings of one word would make a long line take forever)
+const PUSH = /^(?:\S*\/)?git((?:\s+(?:-[Cc]\s+\S+|(?!-[Cc]\s)--?[A-Za-z][\w-]*(?:=\S*)?))*)\s+push(?=\s|$)(.*)$/;
 const DASH_C = /\s-C\s+(\S+)/;
 /** `git push` options whose value is the next word. */
 const TAKES_VALUE = new Set(['-o', '--push-option', '--receive-pack', '--exec', '--repo']);

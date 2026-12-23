@@ -965,6 +965,16 @@ describe('a push is judged by its own destination', () => {
     expect(r.pushes.snapshot().flying).toEqual([]);
   });
 
+  it('git options before push are read past, and a long line of them is answered at once', () => {
+    const r = pushRig({ refs: { [DEV]: B } });
+    const t0 = performance.now();
+    r.pushes.tick([{ pid: 62, ppid: 1, etime: '00:01', command: `git${' -c'.repeat(60)} status` }]);
+    expect(performance.now() - t0).toBeLessThan(500);
+    const command = `/usr/bin/git -c a.b=c --no-pager -C /x/code/Orbit push origin ${A}:dev`;
+    r.pushes.tick([{ pid: 63, ppid: 1, etime: '00:01', command }]);
+    expect(r.pushes.snapshot().flying).toMatchObject([{ pushPid: 63, branch: 'dev' }]);
+  });
+
   it('another remote, no refspec, and two refspecs of which one was refused', () => {
     const r = pushRig({
       names: { HEAD: A, dev: A, main: B, '@{push}': 'backup/main' },
