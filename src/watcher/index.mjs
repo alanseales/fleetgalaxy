@@ -9,6 +9,7 @@ import { configFile, SETTINGS } from '../settings.mjs';
 import { privateDir } from '../token.mjs';
 import { Alerts } from './alerts.mjs';
 import { Box } from './box.mjs';
+import { CHECKS_POLL_MS, Checks } from './checks.mjs';
 import { CI_MINUTES_POLL_MS, CiMinutes } from './ci-minutes.mjs';
 import { CPU_SAMPLE_MS, Cpu } from './cpu.mjs';
 import { Envs, loadEnvConfig } from './envs.mjs';
@@ -108,6 +109,12 @@ export class Watcher {
       since: SETTINGS.ciSince,
       rateRemaining: () => this.fleet.rateRemaining,
     });
+    this.checks = new Checks({
+      gh: (url) => this.fleet.gh(url),
+      forget: (url) => this.fleet.forget(url),
+      repos: this.fleet.queues,
+      rateRemaining: () => this.fleet.rateRemaining,
+    });
     this.usage = new Usage();
     this.pace = new Pace({ emit });
     this.envs.logListeners.push((lines) => this.pace.onLogLines(lines));
@@ -123,6 +130,7 @@ export class Watcher {
   async start() {
     const n = this.events.load(stepsOnce); // a log written before 2026-12-11 can hold push steps by the thousand
     this.logger(`event log: ${n} events replayed from the last 24 h`);
+    this.pushes.restore(this.events.ring);
     await this.tick();
     this.sessions.reconcile(this.events.ring, Date.now());
     await this.fleet.seedHistoryFromGitHub();
@@ -132,7 +140,9 @@ export class Watcher {
     this.power.start();
     this.timers.push(setInterval(() => this.power.sample(this.cpu.sample().busy), CPU_SAMPLE_MS)); // one span for both
     this.timers.push(setInterval(() => this.fleet.pollGitHub().catch(() => {}), GITHUB_POLL_MS));
-    if (this.countsMinutes()) {
+    if (this.readsGitHub()) {
+      this.checks.poll().catch(() => {});
+      this.timers.push(setInterval(() => this.checks.poll().catch(() => {}), CHECKS_POLL_MS));
       this.ciMinutes.poll().catch(() => {});
       this.timers.push(setInterval(() => this.ciMinutes.poll().catch(() => {}), CI_MINUTES_POLL_MS));
     }
@@ -179,8 +189,11 @@ export class Watcher {
       this.sessions.tick();
       await this.envs.tick();
       await this.box.tick();
-      this.pushes.tick(this.box.rows);
-      this.alerts.check(this.box.snapshot(), this.fleet.health(), this.sessions.blockedAtPrompt());
+      if (this.box.rows.length) this.pushes.tick(this.box.rows); // no table is not a table with no pushes in it
+      this.alerts.check(this.box.snapshot(), this.fleet.health(), this.sessions.blockedAtPrompt(), {
+        pushes: this.pushes.failed(),
+        checks: this.checks.red(),
+      });
       // watch the directories that hold live transcripts (one watcher per project dir, not per file)
       for (const s of this.sessions.sessions.values())
         if (s.alive && s.transcript) this.watchDir(path.dirname(s.transcript));
@@ -191,8 +204,8 @@ export class Watcher {
     }
   }
 
-  /** Only with runners to count and a GitHub login to ask. */
-  countsMinutes() {
+  /** Only with repos to follow and a GitHub login to ask. */
+  readsGitHub() {
     return !!this.fleet.token && this.fleet.queues.length > 0;
   }
 
@@ -220,7 +233,7 @@ export class Watcher {
       usage: this.usage.snapshot(),
       cpu: this.cpu.snapshot(),
       power: this.power.snapshot(),
-      ciMinutes: this.countsMinutes() ? this.ciMinutes.snapshot() : null,
+      ciMinutes: this.readsGitHub() ? this.ciMinutes.snapshot() : null,
       pushes: this.pushes.snapshot(),
       relay: { ...relayState(path.join(this.dataDir, 'relay.json'), now), script: RELAY_SCRIPT },
       events: this.events.ring.length,

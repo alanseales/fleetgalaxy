@@ -752,6 +752,9 @@ describe('the cards: order, collapse and summaries', () => {
     expect(ciSummary([])).toBe('no runners');
     expect(pushSummary({ open: 3, docked: 5, refused: 0, hours: 3 })).toBe('3 open · 5 docked · last 3 h');
     expect(pushSummary({ open: 0, docked: 0, refused: 1, hours: 3 })).toBe('1 turned back · last 3 h');
+    expect(pushSummary({ open: 0, docked: 1, refused: 0, unknown: 2, hours: 3 })).toBe(
+      '1 docked · 2 unknown · last 3 h',
+    );
     expect(pushSummary({ open: 0, docked: 0, refused: 0, hours: 3 })).toBe('none · last 3 h');
     expect(lockSummary([{ label: 'staging', who: null, frozen: true }])).toBe('staging frozen');
     expect(

@@ -224,12 +224,17 @@ collectors (see the README's **Runners & Box** section).
   or a `Runner.Worker` runs on this Mac), or the lane's
   `waitingOn`; a lane in env prep or waiting on purpose is never stale.
 - **`alert`** — something the orchestrator should act on (`src/watcher/alerts.mjs`), one
-  per episode: `kind` is `stale`, `overrun`, `released`, `free-wait` or
-  `no-runner`, with `lane`, `holder`, `repo`, durations in ms, `key` (the
+  per episode: `kind` is `stale`, `overrun`, `released`, `free-wait`,
+  `no-runner`, `disagree`, `push-failed` or `check-red`, with `lane`, `holder`, `repo`, durations in ms, `key` (the
   episode) and `text`; `reminder: true` on the one reminder of a stale lane.
   A stale lane held by a `GitHub Actions run <id>` line (the orchestrator's hand-written
   note of runner load) reads "stale, <orchestrator> to clear", not "HELD by".
-  Also appended to `data/alerts.jsonl`. Never a purpose, a path or a command.
+  `push-failed` (a push that ended without landing, with no good one of the same
+  commit to the same place within 3 min; a retry still going is waited for)
+  and `check-red` (a check that went red on a commit pushed to `dev` or `main`
+  of a served repo; never one of a cancelled or replaced run) are sent once
+  per commit and carry `repo`, `branch`, a 9-character `sha`, and `session` or
+  `check`. Also appended to `data/alerts.jsonl`. Never a purpose, a path or a command.
 - **`fleet_health`** — runner fleet health per fleet, whenever it changes:
   `fleets` maps a repo fleet's repo, or an org pool's fleet name, to `{fleet,
   online, expected, stale, docker, busy, queued, running, noRunner, down}`. A
@@ -249,7 +254,11 @@ collectors (see the README's **Runners & Box** section).
   running containers instead.
 - **`push`** — a `git push` seen in the process table: `phase` is `start`,
   `step` (a gate stage under it, `step` names the tool) or `end` (`outcome`
-  `docked` when the remote branch now has the sha, else `turned back`). Each
+  `docked` when the branch it was sent to now has the sha, `turned back` when
+  it does not, `unknown` when there is no telling: a tag, a bare URL, or a push
+  that ended while the server was down). `dock`, `branch` and `sha` are the
+  push's own destination and commit, whatever is checked out where it runs. A
+  push still going over a restart keeps its `startedAt`. Each
   carries `pushPid`, `session`, `repo`, `dock`, `branch`, a 9-character
   `sha`, `startedAt`, `approach` (1 + earlier turn-backs) and `steps`.
 - **`env`** — one environment lane of one app changed. Lanes are `local`

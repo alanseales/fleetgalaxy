@@ -261,6 +261,7 @@ dialog.detail button:focus-visible { outline: 2px solid #38bdf8; outline-offset:
   display: grid; place-items: center; font-size: 11px; line-height: 1; font-weight: 700; }
 .blk.rail.docked .mark { background: var(--ok); color: #06231a; font-size: 9px; }
 .blk.rail.refused .mark { background: var(--alert); color: #2b070c; }
+.blk.rail.unsure .mark { background: #8b98a9; color: #10161f; }
 .blk.rail .rtag { position: absolute; inset-block-end: 100%; inset-inline-start: 0; max-inline-size: var(--room, none);
   font-size: 11px; line-height: 12px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 

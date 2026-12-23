@@ -13,7 +13,10 @@
 //   no-runner    a repo with runs queued and no runner online
 //   disagree     owner.json names a lane holder the readable owner file has not named for DISAGREE_ALERT_MS; while
 //                the files disagree, that lane raises no stale or overrun (its holder may be long gone)
-// Every alert names sessions, lanes, repos and times only: never a purpose, a path or a command line.
+//   push-failed  a push that ended without landing and was not made good within 3 min by one of the same commit to the
+//                same place (pushes.mjs), once per commit and place
+//   check-red    a check that went red on a commit pushed to a watched branch (checks.mjs), once per commit and check
+// Every alert names sessions, lanes, repos, branches, commits, checks and times only: never a purpose, a path or a command line.
 import fs from 'node:fs';
 import { redactString } from '../redact.mjs';
 import { SETTINGS } from '../settings.mjs';
@@ -32,7 +35,7 @@ export const ALERTS_KEEP_LINES = 500;
 // The sink filter. An alert line is read by an orchestrator LLM session (scripts/relay.sh), so whatever upstream
 // let through, nothing here may carry an instruction, a secret or a second line: names keep only the name charset,
 // every string is redacted, control and invisible characters become one space, and every field is capped.
-const NAME_FIELDS = new Set(['holder', 'next', 'repo']);
+const NAME_FIELDS = new Set(['holder', 'next', 'repo', 'session', 'branch', 'check']);
 /** C0/C1 controls, line and paragraph separators, zero-width and bidi controls: shown as one space. */
 // biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point
 const INVISIBLE = /[\s\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]+/g;
@@ -60,6 +63,39 @@ export function sinkAlert(a) {
   return out;
 }
 
+/** The kinds told once, with no episode to close: what happened stays happened. */
+const ONCE = new Set(['push-failed', 'check-red']);
+
+/** Pure: the alert for a push that did not land. @param {any} p a push of pushes.mjs */
+export function pushFailedAlert(p) {
+  const [dock, branch] = [nameOnly(p.dock || ''), nameOnly(p.branch || '')];
+  const who = p.session ? nameOnly(p.session) : null;
+  return {
+    kind: 'push-failed',
+    key: `push:${dock}:${branch}:${p.sha || p.startedAt}`,
+    repo: dock,
+    branch,
+    sha: p.sha,
+    session: who,
+    text: `push did not land: ${dock} ${branch}, commit ${p.sha || 'unknown'}${who ? `, by ${who}` : ''}, ended ${clock(p.endedAt)}${p.at ? ` at ${p.at}` : ''}; no push of it has landed since`,
+  };
+}
+
+/** Pure: the alert for a red check. @param {{repo: string, sha: string, branches: string[], check: string, at: number}} c */
+export function checkRedAlert(c) {
+  const [repo, check, branch] = [nameOnly(c.repo), nameOnly(c.check), nameOnly(c.branches.join(' and '))];
+  const sha = c.sha.slice(0, 9);
+  return {
+    kind: 'check-red',
+    key: `check:${repo}:${sha}:${check}`,
+    repo,
+    branch,
+    sha,
+    check,
+    text: `check red: ${repo} ${branch}, commit ${sha}, "${check}", ended ${clock(c.at)}`,
+  };
+}
+
 /** @param {number} ms */
 const mmss = (ms) => {
   const s = Math.max(0, Math.round(ms / 1000));
@@ -83,6 +119,8 @@ export class Alerts {
     this.now = opts.now || (() => Date.now());
     /** @type {Map<string, {at: number, n: number}>} episode key → when it was first alerted and how often */
     this.open = new Map();
+    /** @type {Map<string, number>} key of an alert sent once and never again → when */
+    this.sent = new Map();
     this.carry();
   }
 
@@ -111,6 +149,10 @@ export class Alerts {
       }
       const at = Date.parse(a?.at);
       if (at >= keepCut) kept.push(line);
+      if (a?.key && ONCE.has(a.kind)) {
+        if (at >= keepCut) this.sent.set(a.key, at);
+        continue;
+      }
       if (!a?.key || !(at >= cut)) continue;
       const ep = this.open.get(a.key);
       if (a.reminder) this.open.set(a.key, { at: ep?.at ?? at, n: 2 });
@@ -130,8 +172,9 @@ export class Alerts {
    * @param {{lanes?: any[], next?: string[]}} box  Box.snapshot()
    * @param {Record<string, {online: number, expected: number, queued: number, noRunner: boolean}>} health
    * @param {Set<string>} [blocked]  sessions waiting at a prompt: in line, but unable to take a lane until Sam answers
+   * @param {{pushes?: any[], checks?: any[]}} [news]  pushes that failed and checks that went red
    */
-  check(box, health, blocked = new Set()) {
+  check(box, health, blocked = new Set(), news = {}) {
     const now = this.now();
     const live = new Set();
     /** @type {any[]} */
@@ -221,6 +264,12 @@ export class Alerts {
           text: `${repo}: ${h.queued} run${h.queued === 1 ? '' : 's'} queued and no runner online (${h.online}/${h.expected})`,
         });
     for (const k of this.open.keys()) if (!live.has(k)) this.open.delete(k); // the episode is over
+    for (const [k, at] of this.sent) if (now - at > ALERTS_KEEP_MS) this.sent.delete(k);
+    for (const a of [...(news.pushes || []).map(pushFailedAlert), ...(news.checks || []).map(checkRedAlert)]) {
+      if (this.sent.has(a.key)) continue;
+      this.sent.set(a.key, now);
+      raised.push(a);
+    }
     for (const a of raised) this.write({ ...a, at: new Date(now).toISOString() });
     return raised;
   }

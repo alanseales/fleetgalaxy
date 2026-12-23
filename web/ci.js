@@ -639,12 +639,12 @@ function render() {
       const kidsP = ps.map((p, i) => {
         const a = P(Math.max(p.from, start));
         const w = W(Math.max(p.from, start), p.to);
-        const outcome = p.open ? 'going' : p.outcome === 'docked' ? 'docked' : 'refused';
-        const title = `approach ${p.approach} · ${p.sha || '?'} · ${spanText(p.from, p.to, { open: p.open })}${p.outcome ? ` · ${p.outcome}` : ''}${p.at ? ` at ${p.at}` : ''}`;
+        const outcome = p.open ? 'going' : p.outcome === 'docked' ? 'docked' : p.outcome === 'unknown' ? 'unsure' : 'refused';
+        const title = `approach ${p.approach} · ${p.sha || '?'} · ${spanText(p.from, p.to, { open: p.open })}${p.outcome ? ` · ${p.outcome === 'unknown' ? 'outcome unknown' : p.outcome}` : ''}${p.at ? ` at ${p.at}` : ''}`;
         const bar = { ...p, kind: 'push', who: x.who, dock: x.dock, branch: x.branch, key: `push|${x.who}|${x.dock}|${x.branch}|${p.from}|${p.approach}` };
         const inner = p.open
           ? h('span', { class: 'rtag' }, `approach ${p.approach}${p.at ? ` · ${p.at}` : ''}`)
-          : h('span', { class: 'mark', 'aria-hidden': 'true' }, outcome === 'docked' ? '●' : '✕');
+          : h('span', { class: 'mark', 'aria-hidden': 'true' }, outcome === 'docked' ? '●' : outcome === 'unsure' ? '?' : '✕');
         // the words above a going rail may run past its end, up to the chart's edge
         return blk(`rail hit ${outcome}`, a, w, inner, title, null, { '--row': pr[i], '--room': `${((100 - a) / Math.max(w, 0.01)) * 100}%` }, bar);
       });
@@ -654,12 +654,13 @@ function render() {
     defs.set('push', {
       icon: '🚀',
       title: 'Pushes',
-      what: "each session's ship → dock run · ● docked  ✕ turned back  ┄ still going",
+      what: "each session's ship → dock run · ● docked  ✕ turned back  ? outcome unknown  ┄ still going",
       stat: null,
       summary: pushSummary({
         open: seen.filter((p) => p.open).length,
         docked: seen.filter((p) => !p.open && p.outcome === 'docked').length,
-        refused: seen.filter((p) => !p.open && p.outcome !== 'docked').length,
+        refused: seen.filter((p) => !p.open && p.outcome === 'turned back').length,
+        unknown: seen.filter((p) => p.outcome === 'unknown').length,
         hours: Math.round(BEFORE_MS / 3600_000),
       }),
       body: pushLanesDrawn,

@@ -54,7 +54,7 @@ Open it in a browser, or also [install the CI timeline as a desktop widget](#ins
     each fleet turns red where it was down, labelled where there is room. The label says `N / N online` with an
     ok, down or was-down chip. An on-demand pool whose runners restart after every job reads `4 / 6 online · 2 between
     jobs`, not down. A fleet whose containers are gone and that the settings do not name leaves the card.
-  - 🚀 **Pushes** (green): a thin rail per push ending in ● docked or ✕ turned back; one still going is dashed,
+  - 🚀 **Pushes** (green): a thin rail per push ending in ● docked, ✕ turned back or ? unknown; one still going is dashed,
     with its approach and step above it. A push turned back at lint and retried reads left to right.
 - Click a card's title (or Tab to it and press Enter) to collapse it to its header and a one-line state, such as
   `2 held · 1 free · 1 in line`, `4 fleets · all online` or `63% busy`.
@@ -204,8 +204,8 @@ session can keep:
 - **Orchestrator log**: lines such as `BOX <name>`, `Queue: a, b`, `DEV FROZEN`, `X holds browser` and
   `usage pacing: … action: down` drive the queue, freezes, browser locks and the throttled / parked states.
 - **Alerts** (`src/watcher/alerts.mjs`) go to `data/alerts.jsonl`; `scripts/relay.sh` prints each new one once (only alerts newer than
-  the last it printed, so the server's trim at start does not replay the day it keeps), so an orchestrator can run it under Claude Code's Monitor tool and hear about a stale lane, an overrun or a queue with no
-  runner. It writes `data/relay.json` every 30 s, and the CI page's guards say "Watcher on since …" or "Watcher off
+  the last it printed, so the server's trim at start does not replay the day it keeps), so an orchestrator can run it under Claude Code's Monitor tool and hear about a stale lane, an overrun, a queue with no
+  runner, a push that did not land, or a check gone red on `dev` or `main`. It writes `data/relay.json` every 30 s, and the CI page's guards say "Watcher on since …" or "Watcher off
   since …" (with the date when it is not today). It counts as off 120 s after the last beat, and a restart within
   120 s keeps the old "since", so re-arming the relay does not read as an outage. When it reads off, click it: a dialog holds a
   ready prompt, with a Copy button, that makes any Claude Code session the watcher for this install. A Monitor lasts at

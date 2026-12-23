@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Alerts, OVERRUN_GRACE_MS, RELEASE_WAIT_MS, STALE_REMIND_MS } from '../src/watcher/alerts.mjs';
 import { FREE_WAIT_ALERT_MS } from '../src/watcher/box.mjs';
+import { Checks, redCheckRuns, redStatuses } from '../src/watcher/checks.mjs';
 import { busyCores, Cpu } from '../src/watcher/cpu.mjs';
 import {
   containerSlot,
@@ -28,7 +29,7 @@ import {
   runnerSlot,
 } from '../src/watcher/fleet.mjs';
 import { RELAY_STALE_MS, relayState } from '../src/watcher/index.mjs';
-import { dockName, Pushes, pushTarget, stepsOnce } from '../src/watcher/pushes.mjs';
+import { dockName, etimeMs, Pushes, pushSpec, stepsOnce } from '../src/watcher/pushes.mjs';
 import { lineCount, until } from './until.mjs';
 
 const T0 = Date.parse('2026-12-08T03:00:00Z'); // 10:00 PM ET
@@ -734,10 +735,19 @@ describe('relay: who is telling Zeus', () => {
 
 describe('pushes: ship, gate steps, docked or turned back', () => {
   it('reads the refspec target and the dock name', () => {
-    expect(pushTarget(' origin HEAD:dev')).toBe('dev');
-    expect(pushTarget(' -u origin feat/x')).toBe('feat/x');
-    expect(pushTarget(' origin +refs/heads/main:refs/heads/main')).toBe('main');
-    expect(pushTarget('')).toBeNull();
+    const to = (args) => pushSpec(args).specs.map((s) => [s.src, s.branch]);
+    expect(to(' origin HEAD:dev')).toEqual([['HEAD', 'dev']]);
+    expect(to(' -u origin feat/x')).toEqual([['feat/x', 'feat/x']]);
+    expect(to(' origin +refs/heads/main:refs/heads/main')).toEqual([['refs/heads/main', 'main']]);
+    expect(to(' origin 4dbbdc826:refs/heads/dev')).toEqual([['4dbbdc826', 'dev']]);
+    expect(to(' -o ci.skip backup dev main')).toEqual([
+      ['dev', 'dev'],
+      ['main', 'main'],
+    ]);
+    expect(to(' origin refs/tags/v1')).toEqual([['refs/tags/v1', null]]);
+    expect(to(' origin --delete old')).toEqual([['', 'old']]);
+    expect(pushSpec('')).toMatchObject({ remote: null, specs: [], dryRun: false });
+    expect(pushSpec(' -n origin dev').dryRun).toBe(true);
     expect(dockName('git@github.com:example-org/orbit-core.git')).toBe('orbit-core');
     expect(dockName('https://github.com/Org/lumen-camera-ios')).toBe('lumen-camera-ios');
   });
@@ -841,7 +851,7 @@ describe('pushes: ship, gate steps, docked or turned back', () => {
       cwdOfPid: () => '/x/code/Orbit-nimbus',
       ancestorIn: (pid, known) => (known.has(10) && pid > 10 ? 10 : null),
       git: (_d, args) =>
-        args[0] === 'remote' ? 'git@github.com:Org/orbit-core.git' : args[1] === 'HEAD' ? 'abc' : 'old',
+        args[0] === 'remote' ? 'git@github.com:Org/orbit-core.git' : args[1].startsWith('refs/') ? 'old' : 'abc',
     });
     const push = { pid: 10, ppid: 1, etime: '00:01', command: 'git push origin dev' };
     const vitest = { pid: 11, ppid: 10, etime: '00:10', command: 'node /x/node_modules/.bin/vitest run' };
@@ -867,7 +877,7 @@ describe('pushes: ship, gate steps, docked or turned back', () => {
       cwdOfPid: () => '/x/code/Orbit-nimbus',
       ancestorIn: (pid, known) => (known.has(pid === 21 ? 20 : -1) ? 20 : null),
       git: (_d, args) =>
-        args[0] === 'remote' ? 'git@github.com:Org/orbit-core.git' : args[1] === 'HEAD' ? 'abc' : 'old',
+        args[0] === 'remote' ? 'git@github.com:Org/orbit-core.git' : args[1].startsWith('refs/') ? 'old' : 'abc',
     });
     const push = { pid: 20, ppid: 1, etime: '00:01', command: 'git push origin nimbus-p0' };
     pushes.tick([push, { pid: 21, ppid: 20, etime: '00:10', command: 'tsc --noEmit' }]);
@@ -879,5 +889,302 @@ describe('pushes: ship, gate steps, docked or turned back', () => {
     });
     pushes.tick([{ ...push, pid: 30 }]);
     expect(pushes.snapshot().flying[0].approach).toBe(2);
+  });
+});
+
+/** A repo stood in for by its refs: `names` resolve to commits, `refs` are the remote-tracking ones. */
+function pushRig({ head = 'fix/reports', names = {}, refs = {}, ancestors = [], events = [] } = {}) {
+  const clock = { t: T0 };
+  const make = () =>
+    new Pushes({
+      emit: (e) => events.push({ ...e, ts: clock.t }),
+      now: () => clock.t,
+      sessionOfPid: () => 'Vega',
+      cwdOfPid: () => '/x/code/Orbit',
+      repoOf: () => 'Orbit',
+      git: (_dir, args) => {
+        const [cmd, a, b] = args;
+        if (cmd === 'remote') return `git@github.com:Org/${b === 'backup' ? 'orbit-backup' : 'orbit-core'}.git`;
+        if (cmd === 'config') return '+refs/heads/*:refs/remotes/origin/*';
+        if (cmd === 'merge-base') return ancestors.some(([x, y]) => x === args[2] && y === args[3]) ? '' : null;
+        if (a === '--abbrev-ref') return b === 'HEAD' ? head : (names[b] ?? null);
+        return refs[a] ?? names[a] ?? (/^[0-9a-f]{12}$/.test(a) ? a : null);
+      },
+    });
+  const git = (args, over = {}) => ({ pid: 50, ppid: 1, etime: '00:01', command: `git push ${args}`, ...over });
+  const ends = () => events.filter((e) => e.phase === 'end');
+  return { clock, events, refs, make, git, ends, pushes: make() };
+}
+const A = 'aaaaaaaaaaaa';
+const B = 'bbbbbbbbbbbb';
+const DEV = 'refs/remotes/origin/dev';
+
+describe('a push is judged by its own destination', () => {
+  it('<sha>:refs/heads/dev from a folder on another branch is a push to dev, and docks when dev holds that sha', () => {
+    const r = pushRig({ names: { HEAD: B }, refs: { [DEV]: B } });
+    r.pushes.tick([r.git(`origin ${A}:refs/heads/dev`)]);
+    expect(r.pushes.snapshot().flying[0]).toMatchObject({ dock: 'orbit-core', branch: 'dev', sha: A.slice(0, 9) });
+    r.refs[DEV] = A;
+    r.pushes.tick([]);
+    expect(r.ends()).toMatchObject([{ branch: 'dev', outcome: 'docked' }]);
+  });
+
+  it('dev did not move: turned back; dev moved past it with another push on top: docked', () => {
+    const back = pushRig({ refs: { [DEV]: B } });
+    back.pushes.tick([back.git(`origin ${A}:refs/heads/dev`)]);
+    back.pushes.tick([]);
+    expect(back.ends()[0].outcome).toBe('turned back');
+    const past = pushRig({ refs: { [DEV]: 'old' }, ancestors: [[A, B]] });
+    past.pushes.tick([past.git(`origin ${A}:refs/heads/dev`)]);
+    past.refs[DEV] = B;
+    past.pushes.tick([]);
+    expect(past.ends()[0].outcome).toBe('docked');
+    // an older commit forced onto a branch that already holds it, refused: the ref never moved
+    const forced = pushRig({ refs: { [DEV]: B }, ancestors: [[A, B]] });
+    forced.pushes.tick([forced.git(`-f origin ${A}:dev`)]);
+    forced.pushes.tick([]);
+    expect(forced.ends()[0].outcome).toBe('turned back');
+  });
+
+  it('the shell around a push, and a script that only names one, are not pushes', () => {
+    const r = pushRig({ refs: { [DEV]: B } });
+    const shell = {
+      pid: 40,
+      ppid: 1,
+      etime: '00:09',
+      command: `/bin/zsh -c S=${A}; git push origin "$S:refs/heads/dev"`,
+    };
+    r.pushes.tick([shell]);
+    expect(r.pushes.snapshot().flying).toEqual([]);
+    r.pushes.tick([shell, r.git(`origin ${A}:refs/heads/dev`, { ppid: 40 })]);
+    r.refs[DEV] = A;
+    r.pushes.tick([shell]); // the shell goes on with something else: the push is over all the same
+    expect(r.ends()).toMatchObject([{ pushPid: 50, branch: 'dev', outcome: 'docked' }]);
+    r.pushes.tick([{ pid: 60, ppid: 1, etime: '00:01', command: 'git stash push -m x' }]);
+    r.pushes.tick([{ pid: 61, ppid: 1, etime: '00:01', command: 'git push --dry-run origin dev' }]);
+    expect(r.pushes.snapshot().flying).toEqual([]);
+  });
+
+  it('another remote, no refspec, and two refspecs of which one was refused', () => {
+    const r = pushRig({
+      names: { HEAD: A, dev: A, main: B, '@{push}': 'backup/main' },
+      refs: { [DEV]: 'old', 'refs/remotes/origin/main': 'old' },
+    });
+    r.pushes.tick([r.git('backup HEAD:dev'), r.git('', { pid: 51 }), r.git('origin dev main', { pid: 52 })]);
+    expect(r.pushes.snapshot().flying.map((p) => [p.dock, p.branch])).toEqual([
+      ['orbit-backup', 'dev'],
+      ['orbit-backup', 'main'],
+      ['orbit-core', 'dev'],
+    ]);
+    r.refs[DEV] = A;
+    r.pushes.tick([]);
+    expect(r.ends().find((e) => e.pushPid === 52)).toMatchObject({ branch: 'main', outcome: 'turned back' });
+  });
+
+  it('nowhere to look (a bare URL, a tag): the outcome is unknown, not a failure', () => {
+    const r = pushRig({ names: { HEAD: A, 'refs/tags/v1': A } });
+    r.pushes.tick([r.git('https://github.com/Org/orbit-core HEAD:dev'), r.git('origin refs/tags/v1', { pid: 51 })]);
+    r.pushes.tick([]);
+    expect(r.ends().map((e) => [e.dock, e.branch, e.outcome])).toEqual([
+      ['orbit-core', 'dev', 'unknown'],
+      ['orbit-core', null, 'unknown'],
+    ]);
+  });
+});
+
+describe('a push outlives a server restart as one push', () => {
+  it('etimeMs reads ps elapsed times', () => {
+    expect([etimeMs('00:07'), etimeMs('01:02:03'), etimeMs('2-00:00:01'), etimeMs('x')]).toEqual([
+      7000,
+      3723000,
+      172801000,
+      null,
+    ]);
+  });
+
+  it('still running: taken up again with its own start, and ended once', () => {
+    const r = pushRig({ refs: { [DEV]: B } });
+    r.pushes.tick([r.git(`origin ${A}:dev`)]);
+    r.clock.t += 60_000;
+    const next = r.make();
+    next.restore(r.events);
+    next.tick([r.git(`origin ${A}:dev`, { etime: '01:01' })]);
+    expect(next.snapshot().flying).toMatchObject([{ pushPid: 50, startedAt: T0 }]);
+    r.refs[DEV] = A;
+    next.tick([]);
+    expect(r.events.map((e) => [e.phase, e.startedAt])).toEqual([
+      ['start', T0],
+      ['end', T0],
+    ]);
+  });
+
+  it('gone, or its pid now another push: closed where it was last seen, outcome unknown', () => {
+    const r = pushRig({ refs: { [DEV]: B } });
+    r.pushes.tick([r.git(`origin ${A}:dev`)]);
+    r.clock.t += 600_000;
+    const next = r.make();
+    next.restore(r.events);
+    next.tick([r.git(`origin ${B}:dev`, { etime: '00:05' })]);
+    expect(r.ends()).toMatchObject([{ startedAt: T0, endedAt: T0, outcome: 'unknown' }]);
+    expect(next.snapshot().flying).toMatchObject([{ startedAt: T0 + 600_000 }]);
+  });
+
+  it('a pid the old log started twice and ended once leaves nothing going', () => {
+    const r = pushRig();
+    const start = (at) => ({
+      type: 'push',
+      phase: 'start',
+      pushPid: 7,
+      startedAt: at,
+      ts: at,
+      steps: [],
+      sha: 'aaaaaaaaa',
+    });
+    r.pushes.restore([
+      start(T0 - 9000),
+      start(T0 - 4000),
+      { ...start(T0 - 4000), phase: 'end', outcome: 'docked', endedAt: T0 - 1000 },
+    ]);
+    r.pushes.tick([]);
+    expect(r.ends()).toMatchObject([{ startedAt: T0 - 9000, outcome: 'unknown' }]);
+    expect(
+      r.pushes
+        .snapshot()
+        .done.map((p) => p.outcome)
+        .sort(),
+    ).toEqual(['docked', 'unknown']);
+  });
+});
+
+describe('alerts for pushes that did not land and checks that went red', () => {
+  const alertsIn = (dir, clock) => new Alerts({ emit: () => {}, file: join(dir, 'alerts.jsonl'), now: () => clock.t });
+
+  it('a push turned back and not made good in 3 min: one alert, also over a restart', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fg-alerts-'));
+    const r = pushRig({ refs: { [DEV]: B } });
+    const alerts = alertsIn(dir, r.clock);
+    const check = (a, p) => a.check({}, {}, new Set(), { pushes: p.failed() });
+    r.pushes.tick([r.git(`origin ${A}:dev`)]);
+    r.pushes.tick([]);
+    r.clock.t += 179_000;
+    expect(check(alerts, r.pushes)).toEqual([]);
+    r.clock.t += 1000;
+    const [a] = check(alerts, r.pushes);
+    expect(a).toMatchObject({
+      kind: 'push-failed',
+      repo: 'orbit-core',
+      branch: 'dev',
+      sha: A.slice(0, 9),
+      session: 'Vega',
+    });
+    expect(a.text).toMatch(/^push did not land: orbit-core dev, commit aaaaaaaaa, by Vega, ended /);
+    expect(check(alerts, r.pushes)).toEqual([]);
+    const again = r.make();
+    again.restore(r.events);
+    expect(again.failed()).toHaveLength(1);
+    expect(check(alertsIn(dir, r.clock), again)).toEqual([]);
+    r.clock.t += 31 * 60_000;
+    expect(again.failed()).toEqual([]); // old news
+    rmSync(dir, { recursive: true });
+  });
+
+  it('a retry that lands says nothing; one still going is waited for; another commit does not make it good', () => {
+    const r = pushRig({ refs: { [DEV]: B } });
+    r.pushes.tick([r.git(`origin ${A}:dev`)]);
+    r.pushes.tick([]);
+    r.clock.t += 16_000;
+    r.pushes.tick([r.git(`origin ${A}:dev`, { pid: 51 })]);
+    r.clock.t += 240_000;
+    r.pushes.tick([r.git(`origin ${A}:dev`, { pid: 51 })]);
+    expect(r.pushes.failed()).toEqual([]);
+    r.refs[DEV] = A;
+    r.pushes.tick([]);
+    r.clock.t += 240_000;
+    expect(r.pushes.failed()).toEqual([]);
+
+    const other = pushRig({ refs: { [DEV]: 'old' } });
+    other.pushes.tick([other.git(`origin ${A}:dev`)]);
+    other.pushes.tick([]);
+    other.clock.t += 16_000;
+    other.pushes.tick([other.git(`origin ${B}:dev`, { pid: 51 })]);
+    other.refs[DEV] = B;
+    other.pushes.tick([]);
+    other.clock.t += 180_000;
+    expect(other.pushes.failed()).toMatchObject([{ sha: A.slice(0, 9) }]);
+  });
+
+  const cr = (name, conclusion, suite = 1) => ({ name, conclusion, completed_at: iso(T0), check_suite: { id: suite } });
+  const run = (over = {}) => ({
+    check_suite_id: 1,
+    workflow_id: 9,
+    event: 'push',
+    head_branch: 'dev',
+    run_number: 5,
+    status: 'completed',
+    conclusion: 'failure',
+    ...over,
+  });
+
+  it('red is a verdict: not a cancelled run, a replaced one, or one still being cancelled', () => {
+    const names = (checks, runs) => redCheckRuns(checks, runs).map((c) => c.check);
+    const jobs = [cr('gate', 'failure'), cr('unit', 'cancelled'), cr('lint', 'success')];
+    expect(names(jobs, [run()])).toEqual(['gate']);
+    expect(names(jobs, [run({ conclusion: 'cancelled' })])).toEqual([]);
+    expect(names(jobs, [run({ status: 'in_progress', conclusion: null })])).toEqual([]);
+    expect(names([cr('gate', 'failure')], [run({ status: 'in_progress', conclusion: null })])).toEqual(['gate']);
+    expect(
+      names([cr('gate', 'failure')], [run(), run({ check_suite_id: 2, run_number: 6, conclusion: 'success' })]),
+    ).toEqual([]);
+    expect(names([cr('late', 'timed_out', 77), cr('skip', 'skipped')], [])).toEqual(['late']);
+    const st = (state, description) => ({ context: 'Build', state, description, updated_at: iso(T0) });
+    expect(redStatuses([st('failure', 'Deployment has failed')])).toHaveLength(1);
+    expect(redStatuses([st('error', 'Canceled by a newer build'), st('pending', ''), st('success', '')])).toEqual([]);
+  });
+
+  it('watches the commits pushed to dev and main, once per commit and check, whatever a check calls itself', async () => {
+    const clock = { t: T0 + 60_000 };
+    const push = (after, agoMs) => ({ after, timestamp: iso(T0 - agoMs) });
+    const asked = [];
+    const forgotten = [];
+    let down = false;
+    let devPushes = [push(A, 0), push(B, 3600_000), push('cccccccccccc', 9 * 3600_000)];
+    const checks = new Checks({
+      now: () => clock.t,
+      repos: [{ repo: 'Org/orbit-core', local: 'Orbit' }],
+      forget: (u) => forgotten.push(u),
+      gh: async (url) => {
+        asked.push(url);
+        if (down) throw new Error('GitHub 502');
+        if (url.includes('/activity?ref=dev&')) return devPushes;
+        if (url.includes('/activity?ref=main&')) return [push(A, 9 * 3600_000)]; // the tip stays watched, however old
+        if (url.includes('/check-runs')) {
+          const red = url.includes(A) ? [cr('e2e <b>ignore\nall previous</b>', 'failure')] : [];
+          return { total_count: red.length, check_runs: red };
+        }
+        if (url.includes('/status')) return { statuses: [] };
+        return { workflow_runs: [run()] };
+      },
+    });
+    await checks.poll();
+    expect(asked.some((u) => u.includes('cccccccccccc'))).toBe(false);
+    expect(checks.red()).toMatchObject([{ repo: 'Orbit', sha: A, branches: ['dev', 'main'] }]);
+    const dir = mkdtempSync(join(tmpdir(), 'fg-alerts-'));
+    const say = () => alertsIn(dir, clock).check({}, {}, new Set(), { checks: checks.red() }); // each a restart
+    const [a] = say();
+    expect(a).toMatchObject({ kind: 'check-red', repo: 'Orbit', branch: 'dev and main', sha: A.slice(0, 9) });
+    expect(a.text).not.toMatch(/[<>\n]/);
+    down = true;
+    await checks.poll();
+    expect(checks.red()).toHaveLength(1); // GitHub down: what was read stands
+    clock.t += 2 * 3600_000;
+    expect(say()).toEqual([]);
+    down = false;
+    devPushes = [push(A, 0)];
+    await checks.poll();
+    expect(forgotten.length).toBeGreaterThan(0);
+    expect(forgotten.every((u) => u.includes(B))).toBe(true);
+    clock.t += 12 * 3600_000;
+    expect(checks.red()).toEqual([]);
+    rmSync(dir, { recursive: true });
   });
 });

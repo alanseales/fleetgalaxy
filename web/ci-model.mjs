@@ -497,11 +497,11 @@ export function barDetail(b, { fmtTime, now, orchestrator = 'the orchestrator' }
     r.push(['Repo', b.repo], ['What', b.noRunner ? 'runs queued with no runner online' : 'runners offline']);
     span();
   } else if (b.kind === 'push') {
-    const outcome = b.open ? 'in flight' : b.outcome || 'ended';
+    const outcome = b.open ? 'in flight' : b.outcome === 'unknown' ? 'ended, outcome unknown' : b.outcome || 'ended';
     title = `${b.who} → ${b.dock} · approach ${b.approach} · ${outcome}`;
     r.push(['Session', b.who], ['Dock', b.dock], ['Branch', b.branch], ['Sha', b.sha || 'not known']);
     r.push(['Approach', String(b.approach)], ['Outcome', outcome]);
-    r.push([b.open ? 'At step' : b.outcome === 'docked' ? 'Last step' : 'Turned back at', b.at]);
+    r.push([b.open ? 'At step' : b.outcome === 'turned back' ? 'Turned back at' : 'Last step', b.at]);
     r.push(['Steps run', b.steps?.length ? b.steps.join(' → ') : null]);
     span();
   }
@@ -699,10 +699,10 @@ export function ciSummary(fleets) {
 /**
  * The pushes, collapsed: "1 open · 4 docked · 1 turned back · last 3 h". Only the axis's hours are loaded, so the
  * count says which hours it covers rather than "today".
- * @param {{open: number, docked: number, refused: number, hours: number}} c
+ * @param {{open: number, docked: number, refused: number, unknown?: number, hours: number}} c
  */
-export function pushSummary({ open, docked, refused, hours }) {
-  const said = joinDot([open ? `${open} open` : '', docked ? `${docked} docked` : '', refused ? `${refused} turned back` : '']);
+export function pushSummary({ open, docked, refused, unknown = 0, hours }) {
+  const said = joinDot([open ? `${open} open` : '', docked ? `${docked} docked` : '', refused ? `${refused} turned back` : '', unknown ? `${unknown} unknown` : '']);
   return `${said || 'none'} · last ${hours} h`;
 }
 

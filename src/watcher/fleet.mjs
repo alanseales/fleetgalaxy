@@ -389,6 +389,11 @@ export class Fleet {
     return body;
   }
 
+  /** Drops the answer held for a path that will not be read again. @param {string} url */
+  forget(url) {
+    this.etagCache.delete(`${GITHUB_API}${url}`);
+  }
+
   /**
    * The history entry for a finished job. Its fleet is the one its runner name carries (a pool's job was run by the
    * pool, whichever repo it came from), else the first fleet that takes the job's label.
