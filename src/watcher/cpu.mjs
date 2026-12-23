@@ -3,12 +3,10 @@
 // Every 10 s: cores busy since the last sample, from os.cpus() tick deltas, and the load averages. Samples are NOT
 // events: 8,640 a day would crowd the session events out of the page's replay. They live in their own 24 h ring,
 // appended to data/cpu.jsonl and served at /api/cpu.
-import fs from 'node:fs';
 import os from 'node:os';
-import { DATA_FILE_MODE, writePrivate } from './events.mjs';
+import { Samples } from './samples.mjs';
 
 export const CPU_SAMPLE_MS = 10_000;
-export const CPU_KEEP_MS = 24 * 3600_000;
 
 /**
  * Pure: cores busy between two os.cpus() readings.
@@ -31,32 +29,12 @@ export function busyCores(a, b) {
 export class Cpu {
   /** @param {{file?: string, cpus?: () => any[], loadavg?: () => number[], now?: () => number}} opts */
   constructor(opts = {}) {
-    this.file = opts.file || null;
     this.cpus = opts.cpus || (() => os.cpus());
     this.loadavg = opts.loadavg || (() => os.loadavg());
     this.now = opts.now || (() => Date.now());
     this.prev = this.cpus();
-    /** @type {CpuSample[]} */
-    this.ring = [];
-    if (this.file) this.load();
-  }
-
-  load() {
-    const cutoff = this.now() - CPU_KEEP_MS;
-    try {
-      for (const line of fs.readFileSync(/** @type {string} */ (this.file), 'utf8').split('\n')) {
-        try {
-          const s = JSON.parse(line);
-          if (s.ts >= cutoff) this.ring.push(s);
-        } catch {
-          /* blank or partial line */
-        }
-      }
-      // keep the file to one day: rewrite it once at start, append after
-      writePrivate(/** @type {string} */ (this.file), this.ring.map((s) => `${JSON.stringify(s)}\n`).join(''));
-    } catch {
-      /* none yet */
-    }
+    /** @type {Samples<CpuSample>} */
+    this.samples = new Samples({ file: opts.file, now: this.now });
   }
 
   sample() {
@@ -67,22 +45,16 @@ export class Cpu {
     const load = this.loadavg().map((x) => Math.round(x * 10) / 10);
     /** @type {CpuSample} */
     const s = { ts: this.now(), busy, cores, pct: cores ? Math.round((busy / cores) * 100) : 0, load };
-    this.ring.push(s);
-    const cutoff = s.ts - CPU_KEEP_MS;
-    while (this.ring.length && this.ring[0].ts < cutoff) this.ring.shift();
-    if (this.file)
-      fs.appendFile(this.file, `${JSON.stringify(s)}\n`, { mode: DATA_FILE_MODE }, () => {
-        /* best effort */
-      });
+    this.samples.push(s);
     return s;
   }
 
   /** @param {number} [since] */
   history(since = 0) {
-    return this.ring.filter((s) => s.ts > since);
+    return this.samples.history(since);
   }
 
   snapshot() {
-    return this.ring.at(-1) || null;
+    return this.samples.last();
   }
 }

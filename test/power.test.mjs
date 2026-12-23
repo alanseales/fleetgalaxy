@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -159,6 +160,28 @@ describe('power: the reader', () => {
       await vi.waitFor(() => expect(p.status).not.toBe('starting'), { timeout: 20_000, interval: 100 });
       if (p.status === 'ok') expect(p.sample()?.watts).toBeGreaterThan(0);
       p.stop();
+    },
+    30_000,
+  );
+
+  it.skipIf(process.platform !== 'darwin')(
+    'the real one leaves by itself when the server is killed outright',
+    async () => {
+      const file = new URL('../src/watcher/smc-watts.jxa', import.meta.url).pathname;
+      const code = `const c = require('node:child_process').spawn('/usr/bin/osascript', ['-l', 'JavaScript', ${JSON.stringify(file)}], { stdio: 'ignore' });
+        console.log(c.pid); setInterval(() => {}, 1000);`;
+      const server = spawn(process.execPath, ['-e', code], { stdio: ['ignore', 'pipe', 'inherit'] });
+      const pid = Number(await new Promise((r) => server.stdout.once('data', r)));
+      const alive = () => {
+        try {
+          return process.kill(pid, 0);
+        } catch {
+          return false;
+        }
+      };
+      await new Promise((r) => setTimeout(r, 1500)); // reading by now (a Mac that cannot say has already left)
+      server.kill('SIGKILL');
+      await vi.waitFor(() => expect(alive()).toBe(false), { timeout: 15_000, interval: 200 });
     },
     30_000,
   );

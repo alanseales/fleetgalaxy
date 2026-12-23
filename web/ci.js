@@ -735,7 +735,7 @@ function render() {
                 h('span', { class: 'ylab left', style: { 'inset-block-start': '100%' } }, '0'),
               ),
             ),
-        h('dl', { class: 'facts' }, p.facts.map(([k, v]) => h('div', {}, k ? h('dt', {}, k) : null, h('dd', {}, v)))),
+        h('dl', { class: 'facts' }, p.facts.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v)))),
       ],
     });
   }

@@ -730,7 +730,7 @@ const MONTH_HOURS = 730; // 365 days / 12
 export function powerCard(p, rate, currency = 'USD') {
   if (!p || p.status === 'unsupported') {
     const none = 'this machine does not report its power';
-    return { now: '–', perHour: null, summary: none, facts: [['', none]] };
+    return { now: '–', perHour: null, summary: none, facts: [['Power', none]] };
   }
   const cost = (/** @type {number} */ kwh) => (rate ? money(kwh * rate, currency) : null);
   const kwh = (/** @type {number} */ k) => `${k.toFixed(k < 10 ? 2 : 1)} kWh`;

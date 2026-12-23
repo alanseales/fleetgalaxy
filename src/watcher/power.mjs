@@ -7,8 +7,9 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { CPU_KEEP_MS, CPU_SAMPLE_MS } from './cpu.mjs';
-import { DATA_FILE_MODE, writePrivate } from './events.mjs';
+import { CPU_SAMPLE_MS } from './cpu.mjs';
+import { writePrivate } from './events.mjs';
+import { Samples } from './samples.mjs';
 
 const READER = fileURLToPath(new URL('./smc-watts.jxa', import.meta.url));
 const RETRY_MS = 60_000; // the reader died: try again
@@ -64,7 +65,6 @@ export class Power {
    *   spawnReader?: () => import('node:child_process').ChildProcess}} [opts]
    */
   constructor(opts = {}) {
-    this.file = opts.file || null;
     this.daysFile = opts.daysFile || null;
     this.now = opts.now || (() => Date.now());
     this.platform = opts.platform || process.platform;
@@ -82,8 +82,12 @@ export class Power {
     this.status = 'starting';
     /** @type {number[]} */
     this.readings = [];
-    /** @type {PowerSample[]} */
-    this.ring = [];
+    /** @type {Samples<PowerSample>} */
+    this.samples = new Samples({
+      file: opts.file,
+      now: this.now,
+      valid: (s) => Number.isFinite(s.watts) && Number.isFinite(s.secs),
+    });
     /** @type {Record<string, {wh: number, secs: number}>} */
     this.days = {};
     this.unsaved = 0;
@@ -94,26 +98,11 @@ export class Power {
     /** @type {NodeJS.Timeout | null} */
     this.retry = null;
     this.stopped = false;
-    this.load();
+    this.loadDays();
+    this.measure();
   }
 
-  load() {
-    const cutoff = this.now() - CPU_KEEP_MS;
-    if (this.file) {
-      try {
-        for (const line of fs.readFileSync(this.file, 'utf8').split('\n')) {
-          try {
-            const s = JSON.parse(line);
-            if (s.ts >= cutoff && Number.isFinite(s.watts) && Number.isFinite(s.secs)) this.ring.push(s);
-          } catch {
-            /* blank or partial line */
-          }
-        }
-        writePrivate(this.file, this.ring.map((s) => `${JSON.stringify(s)}\n`).join(''));
-      } catch {
-        /* none yet */
-      }
-    }
+  loadDays() {
     if (this.daysFile) {
       try {
         for (const [d, e] of Object.entries(JSON.parse(fs.readFileSync(this.daysFile, 'utf8'))))
@@ -122,7 +111,6 @@ export class Power {
         /* none yet */
       }
     }
-    this.measure();
   }
 
   /** Starts the reader, and again a minute after it dies; never where the machine cannot say. */
@@ -178,21 +166,16 @@ export class Power {
     this.readings = [];
     if (!got.length) return null;
     const ts = this.now();
-    const gap = this.ring.length ? (ts - this.ring[this.ring.length - 1].ts) / 1000 : Infinity;
+    const before = this.samples.last();
+    const gap = before ? (ts - before.ts) / 1000 : Infinity;
     const secs = gap > 0 && gap <= MAX_SPAN_S ? round(gap, 1) : CPU_SAMPLE_MS / 1000;
     /** @type {PowerSample} */
     const s = { ts, watts: round(got.reduce((a, b) => a + b, 0) / got.length, 1), secs, busy };
-    this.ring.push(s);
-    const cutoff = ts - CPU_KEEP_MS;
-    while (this.ring.length && this.ring[0].ts < cutoff) this.ring.shift();
+    this.samples.push(s);
     const day = (this.days[this.dayOf(ts)] ??= { wh: 0, secs: 0 });
     day.wh += (s.watts * secs) / 3600;
     day.secs += secs;
     this.measure();
-    if (this.file)
-      fs.appendFile(this.file, `${JSON.stringify(s)}\n`, { mode: DATA_FILE_MODE }, () => {
-        /* best effort */
-      });
     if (++this.unsaved >= SAVE_EVERY) this.saveDays();
     return s;
   }
@@ -200,11 +183,11 @@ export class Power {
   measure() {
     let wh = 0,
       secs = 0;
-    for (const s of this.ring) {
+    for (const s of this.samples.rows) {
       wh += (s.watts * s.secs) / 3600;
       secs += s.secs;
     }
-    this.stats = { last24: energy({ wh, secs }), split: idleSplit(this.ring) };
+    this.stats = { last24: energy({ wh, secs }), split: idleSplit(this.samples.rows) };
   }
 
   saveDays() {
@@ -220,13 +203,13 @@ export class Power {
 
   /** @param {number} [since] */
   history(since = 0) {
-    return this.ring.filter((s) => s.ts > since);
+    return this.samples.history(since);
   }
 
   snapshot() {
     const now = this.now();
     const today = this.dayOf(now);
-    const last = this.ring.at(-1);
+    const last = this.samples.last();
     const month = { wh: 0, secs: 0 };
     for (const [d, e] of Object.entries(this.days))
       if (d.startsWith(today.slice(0, 7))) {

@@ -469,6 +469,13 @@ describe.skipIf(!chromium)('page renders hostile watcher data as inert text', ()
     expect(await order()).toEqual(['push', 'test', 'power', 'cpu', 'locks', 'ci']);
     expect((await head('test')).expanded).toBe('false');
     expect(errors).toEqual([]);
+    // a machine that cannot report its power: the card says so and draws no graph
+    state.power = { ...state.power, status: 'unsupported', watts: null };
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForSelector('.sec.power .facts');
+    expect(await page.textContent('.sec.power .facts')).toBe('Powerthis machine does not report its power');
+    expect(await page.$$eval('.sec.power svg', (els) => els.length)).toBe(0);
+    expect(errors).toEqual([]);
     const res = await page.request.get(`${base}/ci.html`);
     expect(res.headers()['content-security-policy']).toMatch(/script-src 'self';/);
     Object.assign(state, saved);

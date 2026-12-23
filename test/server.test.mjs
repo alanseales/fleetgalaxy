@@ -79,6 +79,24 @@ describe('http', () => {
     expect(j.freeBytes).toBeGreaterThan(0);
     expect(j.totalBytes).toBeGreaterThan(j.freeBytes);
   });
+  it('/api/cpu and /api/power each serve their own samples since a time, and [] when there are none', async () => {
+    const h = createServer(
+      {
+        events,
+        state: () => ({}),
+        cpuHistory: (since) => [{ cpu: since }],
+        powerHistory: (since) => [{ power: since }],
+      },
+      { port: 0 },
+    );
+    await h.listen();
+    const at = `http://127.0.0.1:${h.server.address().port}`;
+    expect(await (await fetch(`${at}/api/cpu?since=5`)).json()).toEqual([{ cpu: 5 }]);
+    expect(await (await fetch(`${at}/api/power?since=7`)).json()).toEqual([{ power: 7 }]);
+    expect(await (await fetch(`${at}/api/power?since=x`)).json()).toEqual([{ power: 0 }]);
+    await h.close();
+    expect(await (await fetch(`${base}/api/power`)).json()).toEqual([]);
+  });
   it('redacts /api/state', async () => {
     const j = await (await fetch(`${base}/api/state`)).json();
     expect(j.sessions[0].note).toBe('mail s**@example.com, key [redacted]');
