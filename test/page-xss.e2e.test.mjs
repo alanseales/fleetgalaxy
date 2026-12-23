@@ -795,6 +795,40 @@ describe.skipIf(!chromium)('page renders hostile watcher data as inert text', ()
     expect(r.max).toBeLessThanOrEqual(3); // the three live ones; the parked nine never flash in
   }, 60_000);
 
+  it('a label on its way to a new slot fades over to it rather than cross another label', async () => {
+    const page = await browser.newPage();
+    await page.goto(`${base}/`, { waitUntil: 'load' });
+    await page.waitForFunction(() => window.__fg?.live?.hydrated, null, { timeout: 10_000 });
+    // in one step, so no frame of the page's own runs in between: a label under its planet moves to above it, with
+    // another label on either side of the way round
+    const r = await page.evaluate(() => {
+      /* global sessions, labelDraws */
+      window.__fg.live.at = 1; // long settled
+      const [X, Y, w, h] = [-5000, -5000, 80, 24];
+      const node = (name, x) => ({ name, x, y: Y, vis: 1, labelA: 1, repo: 'lumen' });
+      const slot = (n, dy) => ({ x: n.x - w / 2, y: n.y + dy - h / 2, w, h });
+      const mover = node('mover', X);
+      const sides = [node('left', X - 100), node('right', X + 100)];
+      for (const n of [mover, ...sides]) sessions.set(n.name, n);
+      for (const n of sides) labelDraws(n, slot(n, 0));
+      labelDraws(mover, slot(mover, 30));
+      const crossed = [];
+      let faded = false;
+      for (let i = 0; i < 120; i++) {
+        const [[x, y], ...old] = labelDraws(mover, slot(mover, -30));
+        faded ||= old.length > 0;
+        for (const s of sides.map((n) => slot(n, 0)))
+          if (x < s.x + w && x + w > s.x && y < s.y + h && y + h > s.y) crossed.push(i);
+      }
+      const end = window.__fg.live.labels.mover.drawn;
+      return { crossed, faded, end: [end.x, end.y], slot: [X - w / 2, Y - 30 - h / 2] };
+    });
+    await page.close();
+    expect(r.crossed).toEqual([]);
+    expect(r.faded).toBe(true);
+    expect(r.end).toEqual(r.slot);
+  }, 60_000);
+
   it('labels in one cloud never overlap each other or any planet in it, rings included, through the settle and 4 s after it', async () => {
     const saved = state.sessions;
     const t = Date.now();

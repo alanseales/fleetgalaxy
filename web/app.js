@@ -126,9 +126,13 @@ function stickySlots(n, slots) { addPlanetObstacles(); const e = planetExtent(n)
 // A label rides with its planet (its state is an offset from the planet, so a drifting planet never leaves its label
 // behind) and moves to a new slot by orbiting it: the label's centre turns about the planet while its distance eases,
 // held out far enough that the box never crosses the planet's disc or rings on the way. If the way passes over
-// another planet, the label fades out where it is and in at the new slot instead.
+// another planet or another label, the label fades out where it is and in at the new slot instead.
 // (overlapArea and placedBoxes are the mockup placer's, read at call time.)
 const hitsPlanet = (n, b) => planetObs.some(([m, o]) => m !== n.name && b.x < o.x + o.w && b.x + b.w > o.x && b.y < o.y + o.h && b.y + b.h > o.y);
+// Another label's slot and where it is drawn now; one placed later this frame still has last frame's, a frame old at most.
+const hitsLabel = (n, b) => { for (const m of sessions.values()) { const l = m.lab; if (m === n || !l || !l.w || l.yield || !m.labOff || !(m.vis >= 0.05) || m.labelA < 0.05) continue;
+  for (const [x, y] of [[m.x + m.labOff[0], m.y + m.labOff[1]], [m.x + l.x - l.w / 2, m.y + l.y - l.h / 2]]) if (b.x < x + l.w && b.x + b.w > x && b.y < y + l.h && b.y + b.h > y) return true; }
+  return false; };
 function labelDraws(n, box) { n.labOff = [box.x - n.x, box.y - n.y]; const st = n.lab || (n.lab = {}), w = box.w, h = box.h;
   const tx = box.x + w / 2 - n.x, ty = box.y + h / 2 - n.y, e = planetExtent(n), hx = (e ? e.hx : 12) + w / 2 + 2, hy = (e ? e.hy : 12) + h / 2 + 2;
   if (st.a === undefined) Object.assign(st, { th: Math.atan2(ty, tx), r: Math.hypot(tx, ty), a: 0, x: tx, y: ty, old: [] });
@@ -138,7 +142,8 @@ function labelDraws(n, box) { n.labOff = [box.x - n.x, box.y - n.y]; const st = 
   let x = Math.cos(st.th) * dist, y = Math.sin(st.th) * dist;
   const L = window.__fg && window.__fg.live, settling = L && (!L.at || Date.now() - L.at < 5000); // a load finding its shape snaps, like the clouds
   const arrived = Math.abs(d) < 0.01 && Math.abs(st.r - Math.hypot(tx, ty)) < 0.5;
-  if (!settling && !arrived && hitsPlanet(n, { x: n.x + x - w / 2, y: n.y + y - h / 2, w, h })) { if (st.a > 0.02) st.old.push({ x: st.x, y: st.y, a: st.a }); st.a = 0; }
+  const way = { x: n.x + x - w / 2, y: n.y + y - h / 2, w, h };
+  if (!settling && !arrived && (hitsPlanet(n, way) || hitsLabel(n, way))) { if (st.a > 0.02) st.old.push({ x: st.x, y: st.y, a: st.a }); st.a = 0; }
   if (settling || arrived || st.a === 0) { x = tx; y = ty; st.th = Math.atan2(ty, tx); st.r = Math.hypot(tx, ty); } // sit exactly in the slot
   // A crowd with no free spot on the body widens its cloud first (spreadClouds); only a cloud already at its widest
   // lets the later (lower-priority) label yield, fading out and giving its spot back, and that planet then carries a
@@ -148,7 +153,7 @@ function labelDraws(n, box) { n.labOff = [box.x - n.x, box.y - n.y]; const st = 
   if (crowded) crowdNow[n.repo] = true;
   st.free = crowded ? 0 : (st.free || 0) + 1; st.yield = !keep && (spread[n.repo] || 1) >= SPREAD_MAX && (crowded || (st.yield && st.free < 30));
   if (st.yield && placedBoxes[placedBoxes.length - 1] === box) placedBoxes.pop();
-  st.x = x; st.y = y; st.a = st.yield ? Math.max(0, st.a - LABEL_FADE) : Math.min(1, st.a + LABEL_FADE);
+  st.x = x; st.y = y; st.w = w; st.h = h; st.a = st.yield ? Math.max(0, st.a - LABEL_FADE) : Math.min(1, st.a + LABEL_FADE);
   for (let i = st.old.length - 1; i >= 0; i--) if ((st.old[i].a -= LABEL_FADE) <= 0) st.old.splice(i, 1);
   if (L) (L.labels || (L.labels = {}))[n.name] = { repo: n.repo, yielded: !!st.yield, box: { ...box }, drawn: { x: n.x + x - w / 2, y: n.y + y - h / 2, w, h } };
   return [[n.x + x - w / 2, n.y + y - h / 2, st.a], ...st.old.map(o => [n.x + o.x - w / 2, n.y + o.y - h / 2, o.a])]; }
