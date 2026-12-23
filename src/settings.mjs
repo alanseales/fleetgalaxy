@@ -93,7 +93,7 @@ export function mergeSettings(raw) {
   /** @type {any} */
   const out = { ...DEFAULTS };
   for (const k of Object.keys(DEFAULTS)) if (raw && raw[k] !== undefined) out[k] = raw[k];
-  if (!validZone(out.timeZone)) out.timeZone = DEFAULTS.timeZone; // a typo'd zone would make every clock (server alerts, both pages) throw
+  if (!validZone(out.timeZone)) out.timeZone = DEFAULTS.timeZone; // a typo'd zone would make the alerts' clock and the power's days throw
   for (const k of ['powerRate', 'hostedRate']) if (!(Number.isFinite(out[k]) && out[k] > 0)) out[k] = null; // no price: no money shown
   if (!validDay(out.ciSince)) out.ciSince = null;
   if (!validCurrency(out.powerCurrency)) out.powerCurrency = DEFAULTS.powerCurrency;
@@ -113,11 +113,10 @@ function load() {
 
 export const SETTINGS = load();
 
-/** The part of the settings the pages need: who the orchestrator is, the shared browser profile, the clock, the prices of a kWh and of a GitHub runner's minute. */
+/** The part of the settings the pages need: who the orchestrator is, the shared browser profile, the prices of a kWh and of a GitHub runner's minute. */
 export const pageSettings = () => ({
   orchestrator: SETTINGS.orchestrator,
   sharedChromeProfile: SETTINGS.sharedChromeProfile,
-  timeZone: SETTINGS.timeZone,
   powerRate: SETTINGS.powerRate,
   powerCurrency: SETTINGS.powerCurrency,
   hostedRate: SETTINGS.hostedRate,

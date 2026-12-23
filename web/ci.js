@@ -46,16 +46,15 @@ const WIDGET = new URLSearchParams(location.search).has('widget');
 document.documentElement.classList.toggle('widget', WIDGET);
 const NEED_KEY = 'needs its key: open the link FleetGalaxy printed at start (…/#t=…) once in this browser';
 
-// The clock and the orchestrator's name come from config/settings.json, through /api/state; until it answers, the
-// browser's own zone and a plain description.
-let TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
+// The orchestrator's name comes from config/settings.json, through /api/state; until it answers, a plain description.
 let ORCH = 'the orchestrator';
+// Every time is in the browser's own zone and names it: "2:06 PM PST"; a span names it once, at its end.
 const zoneName = (/** @type {number} */ t) =>
-  new Intl.DateTimeFormat('en-US', { timeZone: TZ, timeZoneName: 'short' }).formatToParts(t).find((p) => p.type === 'timeZoneName')?.value || '';
-const fmtTime = (/** @type {number} */ t) =>
-  new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: TZ });
-const fmtHour = (/** @type {number} */ t) =>
-  new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', timeZone: TZ }).replace(':00', '');
+  new Intl.DateTimeFormat('en-US', { timeZoneName: 'short' }).formatToParts(t).find((p) => p.type === 'timeZoneName')?.value || '';
+const bareTime = (/** @type {number} */ t) => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+const fmtTime = (/** @type {number} */ t) => `${bareTime(t)} ${zoneName(t)}`;
+const fmtSpan = (/** @type {number} */ a, /** @type {number} */ b, open = false) => (open ? `${fmtTime(a)}–now` : `${bareTime(a)}–${fmtTime(b)}`);
+const fmtHour = (/** @type {number} */ t) => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric' });
 
 /** One element. Text children become text nodes; `style` takes custom properties; `title` and `class` are attributes. */
 function h(tag, attrs = {}, ...kids) {
@@ -141,7 +140,6 @@ async function refreshState() {
       return;
     }
     S.state = await r.json();
-    if (S.state.settings?.timeZone) TZ = S.state.settings.timeZone;
     if (S.state.settings?.orchestrator) ORCH = S.state.settings.orchestrator;
   } catch {
     setConn('state unavailable', true);
@@ -288,9 +286,9 @@ function render() {
   const cpuNow = S.cpu.at(-1) || st.cpu;
 
   document.getElementById('clock').textContent =
-    `${new Date(now).toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short', timeZone: TZ })} · ${fmtTime(now)} ${zoneName(now)} · showing ${fmtTime(start)} to ${fmtTime(end)}`;
+    `${new Date(now).toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short' })} · ${fmtTime(now)} · showing ${bareTime(start)} to ${fmtTime(end)}`;
 
-  const ans = answers({ box, health, cpu: cpuNow, relay: st.relay, now, fmtTime, orchestrator: ORCH, timeZone: TZ });
+  const ans = answers({ box, health, cpu: cpuNow, relay: st.relay, now, fmtTime, orchestrator: ORCH });
   document.getElementById('guards').replaceChildren(
     ...ans.guards.map((g) =>
       g.watcherPrompt
@@ -407,7 +405,7 @@ function render() {
     h(
       'div',
       { class: 'axis', 'aria-hidden': 'true' },
-      h('span'),
+      h('span', { class: 'zone' }, `times in ${zoneName(now)}`),
       h(
         'div',
         { class: 'hours' },
@@ -500,20 +498,19 @@ function render() {
       if (b.to < start) continue;
       const from = Math.max(b.from, start);
       const bar = { ...b, lane: n, key: `box|${n}|${b.kind}|${b.from}` };
-      const until = b.open ? 'now' : fmtTime(b.to);
       if (b.kind === 'held') {
         const est = b.estimateMin ? b.from + b.estimateMin * 60_000 : 0;
-        const title = `${b.who} ${fmtTime(b.from)}–${until}${est ? ` · estimate ~${fmtTime(est)}` : ''}`;
+        const title = `${b.who} ${fmtSpan(b.from, b.to, b.open)}${est ? ` · estimate ~${fmtTime(est)}` : ''}`;
         items.push({ from, to: b.to, args: [b.open ? 'open' : '', P(from), W(from, b.to), b.who, title, ownerColour(b.who), null, { ...bar, repo: repoOf(b.who) }] });
       } else if (b.kind === 'free-wait') {
-        const title = `free ${fmtTime(b.from)}–${until} while someone was in line`;
+        const title = `free ${fmtSpan(b.from, b.to, b.open)} while someone was in line`;
         items.push({ from, to: b.to, args: ['wait', P(from), W(from, b.to), 'free · in line', title, null, null, bar] });
       } else if (b.kind === 'released') {
         items.push({ from, to: b.to, args: ['rel', P(from), W(from, b.to), 'released', `released by ${b.who} ${fmtTime(b.from)}, waiting for ${ORCH}`, null, null, bar] });
       }
     }
     (planned[n] || []).forEach((b, i) => {
-      const title = `${b.who} ~${fmtTime(b.from)}–${fmtTime(b.to)}${b.guess ? ' (no estimate)' : ''}`;
+      const title = `${b.who} ~${fmtSpan(b.from, b.to)}${b.guess ? ' (no estimate)' : ''}`;
       const bar = { ...b, kind: 'plan', lane: n, open: false, repo: repoOf(b.who), key: `plan|${n}|${i}|${b.who}` };
       items.push({ from: b.from, to: Math.min(b.to, end), args: ['plan', P(b.from), W(b.from, Math.min(b.to, end)), b.who, title, ownerColour(b.who), null, bar] });
     });
@@ -592,7 +589,7 @@ function render() {
           P(from),
           W(from, d.to),
           words ? h('span', { class: 'otag' }, words) : '',
-          `${what} ${fmtTime(d.from)}–${d.open ? 'now' : fmtTime(d.to)}`,
+          `${what} ${fmtSpan(d.from, d.to, d.open)}`,
           null,
           null,
           { ...d, kind: 'down', repo, key: `down|${repo}|${d.from}` },
@@ -610,7 +607,7 @@ function render() {
           P(Math.max(j.from, start)),
           W(Math.max(j.from, start), j.to),
           '',
-          `${j.runner} · ${j.job}${j.branch ? ` · ${j.branch}` : ''} · ${fmtTime(j.from)}–${j.open ? 'now' : fmtTime(j.to)}`,
+          `${j.runner} · ${j.job}${j.branch ? ` · ${j.branch}` : ''} · ${fmtSpan(j.from, j.to, j.open)}`,
           null,
           { '--row': jr[i] },
           { ...j, kind: 'job', repo, key: `job|${j.runner}|${j.from}` },
@@ -646,7 +643,7 @@ function render() {
         const a = P(Math.max(p.from, start));
         const w = W(Math.max(p.from, start), p.to);
         const outcome = p.open ? 'going' : p.outcome === 'docked' ? 'docked' : 'refused';
-        const title = `approach ${p.approach} · ${p.sha || '?'} · ${fmtTime(p.from)}–${p.open ? 'now' : fmtTime(p.to)}${p.outcome ? ` · ${p.outcome}` : ''}${p.at ? ` at ${p.at}` : ''}`;
+        const title = `approach ${p.approach} · ${p.sha || '?'} · ${fmtSpan(p.from, p.to, p.open)}${p.outcome ? ` · ${p.outcome}` : ''}${p.at ? ` at ${p.at}` : ''}`;
         const bar = { ...p, kind: 'push', who: x.who, dock: x.dock, branch: x.branch, key: `push|${x.who}|${x.dock}|${x.branch}|${p.from}|${p.approach}` };
         const inner = p.open
           ? h('span', { class: 'rtag' }, `approach ${p.approach}${p.at ? ` · ${p.at}` : ''}`)

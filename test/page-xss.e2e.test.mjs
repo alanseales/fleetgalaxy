@@ -222,7 +222,7 @@ describe.skipIf(!chromium)('page renders hostile watcher data as inert text', ()
     expect(rows.map((r) => r.key)).toEqual(['orb-2', 'fleet:orb', 'fleet:quill', 'fleet:ledger']);
     expect(rows[2]).toEqual({ key: 'fleet:quill', text: '2 / 2 idle', red: false });
     // GitHub's started_at drives the clock: two minutes in, and the re-run says so
-    expect(rows[0].text).toMatch(/^Orbit · dev · unit · attempt 2 · since \d{1,2}:\d\d [AP]M, 2:0\d in$/);
+    expect(rows[0].text).toMatch(/^Orbit · dev · unit · attempt 2 · since \d{1,2}:\d\d\s[AP]M \S+, 2:0\d in$/);
     expect(await page.$eval('.runner[data-name="orb-2"] .e', (e) => e.textContent)).toMatch(/^~(1:00|0:5\d) left$/);
     expect(rows[1]).toEqual({ key: 'fleet:orb', text: '2 idle', red: false });
     expect(rows[3]).toEqual({ key: 'fleet:ledger', text: '0 / 2 online · 1 queued · no runner', red: true });

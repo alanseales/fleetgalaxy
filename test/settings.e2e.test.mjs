@@ -7,8 +7,9 @@ import { SETTINGS } from '../src/settings.mjs';
 import { EventLog } from '../src/watcher/events.mjs';
 import { chromium } from './browser.mjs';
 
-// Headless Chromium against the real server: the orchestrator's name, the shared Chrome profile and the clock's zone
-// come from the settings, so a fleet whose orchestrator is not called Zeus still gets its sun and its words.
+// Headless Chromium against the real server: the orchestrator's name and the shared Chrome profile come
+// from the settings, so a fleet whose orchestrator is not called Zeus still gets its sun and its words; the clock's
+// zone is the browser's, whatever the settings say.
 
 describe.skipIf(!chromium)('pages follow config/settings.json', () => {
   const saved = { ...SETTINGS };
@@ -31,7 +32,7 @@ describe.skipIf(!chromium)('pages follow config/settings.json', () => {
   let browser;
   let base;
   beforeAll(async () => {
-    Object.assign(SETTINGS, { orchestrator: 'Atlas', sharedChromeProfile: 'Robin', timeZone: 'Asia/Tokyo' });
+    Object.assign(SETTINGS, { orchestrator: 'Atlas', sharedChromeProfile: 'Robin', timeZone: 'Europe/Paris' });
     await http.listen();
     base = `http://127.0.0.1:${http.server.address().port}`;
     browser = await chromium.launch();
@@ -50,7 +51,6 @@ describe.skipIf(!chromium)('pages follow config/settings.json', () => {
       hostedRate: 0.006,
       orchestrator: 'Atlas',
       sharedChromeProfile: 'Robin',
-      timeZone: 'Asia/Tokyo',
     });
   });
 
@@ -82,8 +82,8 @@ describe.skipIf(!chromium)('pages follow config/settings.json', () => {
     await page.close();
   }, 30_000);
 
-  it('the CI timeline: the orchestrator by name and the clock in the configured zone', async () => {
-    const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  it('the CI timeline: the orchestrator by name and every time in the browser’s zone, named', async () => {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, timezoneId: 'Asia/Tokyo' });
     await page.goto(`${base}/ci.html`, { waitUntil: 'load' });
     await page.waitForFunction(() => window.__ci?.state?.settings, null, { timeout: 10_000 });
     await page.waitForFunction(() => /GMT\+9/.test(document.getElementById('clock').textContent), null, {
@@ -91,6 +91,18 @@ describe.skipIf(!chromium)('pages follow config/settings.json', () => {
     });
     await page.waitForFunction(() => /waiting for Atlas/.test(document.body.textContent), null, { timeout: 10_000 });
     expect(await page.textContent('body')).not.toMatch(/waiting for Zeus/);
+    const shown = await page.evaluate(() => ({
+      now: new Date().toLocaleTimeString('en-US', { hour: 'numeric', timeZone: 'Asia/Tokyo' }),
+      clock: document.getElementById('clock').textContent,
+      zone: document.querySelector('.axis .zone').textContent,
+      // biome-ignore lint/performance/useDomNodeTextContent: only the words on screen, one element from the next
+      text: [document.body.innerText, ...[...document.querySelectorAll('[title]')].map((e) => e.title)].join('\n'),
+    }));
+    expect(shown.clock).toContain(` · ${Number.parseInt(shown.now, 10)}:`); // Tokyo's hour
+    expect(shown.zone).toBe('times in GMT+9');
+    // a time to the minute is followed by its zone, or by the end of its span, which is
+    const bare = shown.text.match(/\d{1,2}:\d\d\s[AP]M(?!\s?(?:GMT\+9|–\d|to \d))/g);
+    expect(bare).toBeNull();
     await page.close();
   }, 30_000);
 });

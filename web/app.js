@@ -1083,7 +1083,7 @@ function renderRunnersCollapsed() {
   const fleets = new Map();
   for (const r of RUNNERS) { const f = fleetOfRunner(r.name); if (!fleets.has(f)) fleets.set(f, []); fleets.get(f).push(r); }
   for (const h of Object.values(fleetHealth)) if (h && h.fleet && !fleets.has(h.fleet)) fleets.set(h.fleet, []); // a fleet with no container up
-  const at = iso => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''; };
+  const at = iso => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }) : ''; };
   fr.innerHTML = [...fleets].map(([f, rs]) => {
     const h = Object.values(fleetHealth).find(x => x && x.fleet === f), busy = rs.filter(r => r.state === 'busy'), idle = rs.length - busy.length;
     const expected = h ? h.expected : rs.length, online = h ? h.online : rs.length, red = !!h && (h.down ?? (h.noRunner || online < expected));

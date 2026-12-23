@@ -100,6 +100,7 @@ progress::-moz-progress-bar { background: var(--bar, var(--warn)); border-radius
   /* axis, NOW line, hours */
   .axis { display: grid; grid-template-columns: var(--lbl) minmax(0, 1fr); }
   /* two lines: NOW and the lane-count marks on top (ci.js drops a mark's words where they would touch), the hours below */
+  .axis .zone { align-self: end; padding-block-end: 2px; color: var(--dim); font-size: 11px; white-space: nowrap; }
   .axis .hours { position: relative; block-size: 36px; color: var(--dim); font-size: 12px; }
   .axis .hours span { position: absolute; inset-inline-start: var(--a); translate: -50% 0; white-space: nowrap; inset-block-end: 2px; }
   .axis .hours .nowlbl, .axis .hours .chglbl { inset-block: 0 auto; font-size: 11px; line-height: 14px; }

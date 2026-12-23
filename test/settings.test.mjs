@@ -58,14 +58,13 @@ describe('settings', () => {
     expect(mergeSettings({ ciSince: '2026-09-21' }).ciSince).toBe('2026-09-21');
     for (const ciSince of ['2026-02-30', '2026-9-1', 'soon', 5]) expect(mergeSettings({ ciSince }).ciSince).toBeNull();
   });
-  it('the pages get the orchestrator, the shared profile, the clock and the two prices, nothing else', () => {
+  it('the pages get the orchestrator, the shared profile, and the two prices, nothing else', () => {
     expect(Object.keys(pageSettings()).sort()).toEqual([
       'hostedRate',
       'orchestrator',
       'powerCurrency',
       'powerRate',
       'sharedChromeProfile',
-      'timeZone',
     ]);
   });
 });
