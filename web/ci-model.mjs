@@ -756,7 +756,9 @@ export function moneyCard({ power, ciMinutes: ci, settings, now }) {
   }
   /** @type {MoneyLine} */
   let saved = { amount: null, note: 'saved: no runners', title: 'No local runners are set up, or gh is not signed in' };
-  if (!hostedRate) saved = { amount: null, note: 'saved: set hostedRate', title: 'Set hostedRate in config/settings.json' };
+  if (settings && hostedRate === undefined)
+    saved = { amount: null, note: 'saved: restart the server', title: 'The server is older than this page: restart FleetGalaxy' };
+  else if (!hostedRate) saved = { amount: null, note: 'saved: set hostedRate', title: 'Set hostedRate in config/settings.json' };
   else if (ci && (ci.jobs || ci.complete)) {
     const since = dayText(ci.since, now);
     saved = {
@@ -813,6 +815,27 @@ export function powerCard(p, rate, currency = 'USD') {
 
 /** The top of the power graph: the next 50 W above the highest reading, at least 100. @param {{watts: number}[]} rows */
 export const wattsTop = (rows) => rows.reduce((top, r) => Math.max(top, Math.ceil(r.watts / 50) * 50), 100);
+
+/**
+ * A time with its zone, "2:06 PM PST": the browser's own zone unless one is given.
+ * @param {number} t @param {string} [timeZone]
+ */
+export const timeText = (t, timeZone) =>
+  new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone, timeZoneName: 'short' });
+
+/** The zone's short name at that moment: "PST", "GMT+9". @param {number} t @param {string} [timeZone] */
+export const zoneText = (t, timeZone) => timeText(t, timeZone).split(' ').at(-1) || '';
+
+/**
+ * From one time to another, the zone named once at the end, or at both when the clocks changed in between.
+ * @param {number} a @param {number} b @param {{open?: boolean, sep?: string, timeZone?: string}} [o] open: b is now
+ */
+export function spanText(a, b, { open = false, sep = '–', timeZone } = {}) {
+  const from = timeText(a, timeZone);
+  if (open) return `${from}${sep}now`;
+  const zone = ` ${zoneText(a, timeZone)}`;
+  return `${zone === ` ${zoneText(b, timeZone)}` ? from.slice(0, -zone.length) : from}${sep}${timeText(b, timeZone)}`;
+}
 
 /** "2026-12-11" for a moment, in a time zone (the browser's when none): the calendar day it falls on. @param {number} t @param {string} [timeZone] */
 export function dayOf(t, timeZone) {

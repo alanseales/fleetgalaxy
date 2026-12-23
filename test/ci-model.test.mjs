@@ -38,10 +38,13 @@ import {
   queueOf,
   readCardPrefs,
   sinceText,
+  spanText,
   testSummary,
   textPx,
+  timeText,
   watcherPrompt,
   wattsTop,
+  zoneText,
 } from '../web/ci-model.mjs';
 
 // B live, the pure part: blocks on one axis from the watcher's events and state.
@@ -816,6 +819,21 @@ describe('the cards: order, collapse and summaries', () => {
     const none = moneyCard({ power: { status: 'unsupported' }, ciMinutes: undefined, settings, now });
     expect([none.power.amount, none.saved.amount]).toEqual([null, null]);
     expect(dayText('2025-12-31', now)).toBe('Dec 31, 2025');
+    // a server from before the rate existed: the page says to restart it, not to set a rate that has a default
+    expect(moneyCard({ power, ciMinutes: undefined, settings: {}, now }).saved.note).toBe('saved: restart the server');
+  });
+
+  it('a time names its zone; a span names it once, or twice when the clocks changed in between', () => {
+    const NY = 'America/New_York';
+    const plain = (s) => s.replace(/\s/g, ' '); // Intl puts a narrow space before AM and PM
+    const t = Date.UTC(2026, 11, 23, 19, 20);
+    expect(plain(timeText(t, NY))).toBe('2:20 PM EST');
+    expect([zoneText(t, NY), zoneText(t, 'Asia/Tokyo')]).toEqual(['EST', 'GMT+9']);
+    expect(plain(spanText(t, t + min(75), { timeZone: NY }))).toBe('2:20 PM–3:35 PM EST');
+    expect(plain(spanText(t, t + min(75), { timeZone: NY, sep: ' to ' }))).toBe('2:20 PM to 3:35 PM EST');
+    expect(plain(spanText(t, t, { timeZone: NY, open: true }))).toBe('2:20 PM EST–now');
+    const fall = Date.UTC(2026, 10, 1, 5, 30); // half an hour before New York sets its clocks back
+    expect(plain(spanText(fall, fall + min(40), { timeZone: NY }))).toBe('1:30 AM EDT–1:10 AM EST');
   });
 
   it('the watcher chip says the date when "since" is not today', () => {

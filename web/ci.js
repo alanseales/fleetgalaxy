@@ -37,7 +37,10 @@ import {
   moneyCard,
   powerCard,
   pushLanes,
+  spanText,
+  timeText,
   wattsTop,
+  zoneText,
 } from './ci-model.mjs';
 
 const FG = /** @type {any} */ (window).FG; // web/key.js: fetch and EventSource with the access key
@@ -48,12 +51,6 @@ const NEED_KEY = 'needs its key: open the link FleetGalaxy printed at start (…
 
 // The orchestrator's name comes from config/settings.json, through /api/state; until it answers, a plain description.
 let ORCH = 'the orchestrator';
-// Every time is in the browser's own zone and names it: "2:06 PM PST"; a span names it once, at its end.
-const zoneName = (/** @type {number} */ t) =>
-  new Intl.DateTimeFormat('en-US', { timeZoneName: 'short' }).formatToParts(t).find((p) => p.type === 'timeZoneName')?.value || '';
-const bareTime = (/** @type {number} */ t) => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-const fmtTime = (/** @type {number} */ t) => `${bareTime(t)} ${zoneName(t)}`;
-const fmtSpan = (/** @type {number} */ a, /** @type {number} */ b, open = false) => (open ? `${fmtTime(a)}–now` : `${bareTime(a)}–${fmtTime(b)}`);
 const fmtHour = (/** @type {number} */ t) => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric' });
 
 /** One element. Text children become text nodes; `style` takes custom properties; `title` and `class` are attributes. */
@@ -286,9 +283,9 @@ function render() {
   const cpuNow = S.cpu.at(-1) || st.cpu;
 
   document.getElementById('clock').textContent =
-    `${new Date(now).toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short' })} · ${fmtTime(now)} · showing ${bareTime(start)} to ${fmtTime(end)}`;
+    `${new Date(now).toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short' })} · ${timeText(now)} · showing ${spanText(start, end, { sep: ' to ' })}`;
 
-  const ans = answers({ box, health, cpu: cpuNow, relay: st.relay, now, fmtTime, orchestrator: ORCH });
+  const ans = answers({ box, health, cpu: cpuNow, relay: st.relay, now, fmtTime: timeText, orchestrator: ORCH });
   document.getElementById('guards').replaceChildren(
     ...ans.guards.map((g) =>
       g.watcherPrompt
@@ -334,7 +331,7 @@ function render() {
       ? h(
           'div',
           { class: 's', title: ans.next.map((n) => n.who).join(', ') },
-          `~${fmtTime(ans.next[0].at)}${ans.next[0].guess ? ' (no estimate)' : ''}${ans.next.length > 1 ? ` · then ${ans.next.slice(1).map((n) => (stuck.has(n.who) ? `${n.who} (blocked)` : n.who)).join(', ')}` : ''}`,
+          `~${timeText(ans.next[0].at)}${ans.next[0].guess ? ' (no estimate)' : ''}${ans.next.length > 1 ? ` · then ${ans.next.slice(1).map((n) => (stuck.has(n.who) ? `${n.who} (blocked)` : n.who)).join(', ')}` : ''}`,
         )
       : null,
   );
@@ -397,15 +394,15 @@ function render() {
   const changes = laneCountChanges(S.box, box, now).filter((c) => c.at >= start);
   // NOW and the lane-count marks share a line above the hours: a mark that would touch another is drawn without words
   const marks = [
-    { at: now, text: `NOW ${fmtTime(now)}`, cls: 'nowlbl', title: null },
-    ...changes.map((c) => ({ at: c.at, text: `${c.from} → ${c.to} lanes`, cls: 'chglbl', title: `${c.from} → ${c.to} lanes at ${fmtTime(c.at)}` })),
+    { at: now, text: `NOW ${timeText(now)}`, cls: 'nowlbl', title: null },
+    ...changes.map((c) => ({ at: c.at, text: `${c.from} → ${c.to} lanes`, cls: 'chglbl', title: `${c.from} → ${c.to} lanes at ${timeText(c.at)}` })),
   ];
   const keep = keepLabels(marks.map((m) => ({ x: (P(m.at) / 100) * tpx, w: textPx(m.text) })));
   rows.push(
     h(
       'div',
       { class: 'axis', 'aria-hidden': 'true' },
-      h('span', { class: 'zone' }, `times in ${zoneName(now)}`),
+      h('span', { class: 'zone' }, `times in ${zoneText(now)}`),
       h(
         'div',
         { class: 'hours' },
@@ -500,17 +497,17 @@ function render() {
       const bar = { ...b, lane: n, key: `box|${n}|${b.kind}|${b.from}` };
       if (b.kind === 'held') {
         const est = b.estimateMin ? b.from + b.estimateMin * 60_000 : 0;
-        const title = `${b.who} ${fmtSpan(b.from, b.to, b.open)}${est ? ` · estimate ~${fmtTime(est)}` : ''}`;
+        const title = `${b.who} ${spanText(b.from, b.to, { open: b.open })}${est ? ` · estimate ~${timeText(est)}` : ''}`;
         items.push({ from, to: b.to, args: [b.open ? 'open' : '', P(from), W(from, b.to), b.who, title, ownerColour(b.who), null, { ...bar, repo: repoOf(b.who) }] });
       } else if (b.kind === 'free-wait') {
-        const title = `free ${fmtSpan(b.from, b.to, b.open)} while someone was in line`;
+        const title = `free ${spanText(b.from, b.to, { open: b.open })} while someone was in line`;
         items.push({ from, to: b.to, args: ['wait', P(from), W(from, b.to), 'free · in line', title, null, null, bar] });
       } else if (b.kind === 'released') {
-        items.push({ from, to: b.to, args: ['rel', P(from), W(from, b.to), 'released', `released by ${b.who} ${fmtTime(b.from)}, waiting for ${ORCH}`, null, null, bar] });
+        items.push({ from, to: b.to, args: ['rel', P(from), W(from, b.to), 'released', `released by ${b.who} ${timeText(b.from)}, waiting for ${ORCH}`, null, null, bar] });
       }
     }
     (planned[n] || []).forEach((b, i) => {
-      const title = `${b.who} ~${fmtSpan(b.from, b.to)}${b.guess ? ' (no estimate)' : ''}`;
+      const title = `${b.who} ~${spanText(b.from, b.to)}${b.guess ? ' (no estimate)' : ''}`;
       const bar = { ...b, kind: 'plan', lane: n, open: false, repo: repoOf(b.who), key: `plan|${n}|${i}|${b.who}` };
       items.push({ from: b.from, to: Math.min(b.to, end), args: ['plan', P(b.from), W(b.from, Math.min(b.to, end)), b.who, title, ownerColour(b.who), null, bar] });
     });
@@ -553,7 +550,7 @@ function render() {
           k.label,
           k.who || (k.frozen ? 'frozen' : ''),
           false,
-          h('div', { class: 'track' }, blk('lock', P(from), W(from, now), h('span', { class: 'pill' }, text), `${text} since ${fmtTime(k.since)}`, null, { '--tw': `${Math.ceil(textPx(text) + 16)}px` }, bar)),
+          h('div', { class: 'track' }, blk('lock', P(from), W(from, now), h('span', { class: 'pill' }, text), `${text} since ${timeText(k.since)}`, null, { '--tw': `${Math.ceil(textPx(text) + 16)}px` }, bar)),
         );
       }),
     });
@@ -589,7 +586,7 @@ function render() {
           P(from),
           W(from, d.to),
           words ? h('span', { class: 'otag' }, words) : '',
-          `${what} ${fmtSpan(d.from, d.to, d.open)}`,
+          `${what} ${spanText(d.from, d.to, { open: d.open })}`,
           null,
           null,
           { ...d, kind: 'down', repo, key: `down|${repo}|${d.from}` },
@@ -607,7 +604,7 @@ function render() {
           P(Math.max(j.from, start)),
           W(Math.max(j.from, start), j.to),
           '',
-          `${j.runner} · ${j.job}${j.branch ? ` · ${j.branch}` : ''} · ${fmtSpan(j.from, j.to, j.open)}`,
+          `${j.runner} · ${j.job}${j.branch ? ` · ${j.branch}` : ''} · ${spanText(j.from, j.to, { open: j.open })}`,
           null,
           { '--row': jr[i] },
           { ...j, kind: 'job', repo, key: `job|${j.runner}|${j.from}` },
@@ -643,7 +640,7 @@ function render() {
         const a = P(Math.max(p.from, start));
         const w = W(Math.max(p.from, start), p.to);
         const outcome = p.open ? 'going' : p.outcome === 'docked' ? 'docked' : 'refused';
-        const title = `approach ${p.approach} · ${p.sha || '?'} · ${fmtSpan(p.from, p.to, p.open)}${p.outcome ? ` · ${p.outcome}` : ''}${p.at ? ` at ${p.at}` : ''}`;
+        const title = `approach ${p.approach} · ${p.sha || '?'} · ${spanText(p.from, p.to, { open: p.open })}${p.outcome ? ` · ${p.outcome}` : ''}${p.at ? ` at ${p.at}` : ''}`;
         const bar = { ...p, kind: 'push', who: x.who, dock: x.dock, branch: x.branch, key: `push|${x.who}|${x.dock}|${x.branch}|${p.from}|${p.approach}` };
         const inner = p.open
           ? h('span', { class: 'rtag' }, `approach ${p.approach}${p.at ? ` · ${p.at}` : ''}`)
@@ -849,7 +846,7 @@ function openDetail(/** @type {HTMLElement} */ btn) {
   if (!bar) return;
   // who was in line: worked out on opening, not for every bar on every redraw
   if (bar.kind === 'free-wait') bar = { ...bar, waiting: inLineDuring(S.box, S.state?.box, bar.from, bar.open ? Date.now() : bar.to, Date.now()) };
-  const d = barDetail(bar, { fmtTime, now: Date.now(), orchestrator: ORCH });
+  const d = barDetail(bar, { fmtTime: timeText, now: Date.now(), orchestrator: ORCH });
   /** @type {HTMLElement} */ (document.getElementById('detailH')).textContent = d.title;
   /** @type {HTMLElement} */ (document.getElementById('detailRows')).replaceChildren(...d.rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]));
   detailKey = bar.key;
