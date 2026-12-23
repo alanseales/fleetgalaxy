@@ -262,8 +262,14 @@ export const RUNNER_GAP_MS = 90_000;
 export const isDown = (h) =>
   !!h && (h.down ?? (h.noRunner || h.online < (h.stale === undefined && h.docker > 0 ? h.docker : h.expected)));
 
-/** Pure: "6 / 6 online · 5 stale" for a fleet's health. @param {any} h */
-export const onlineLabel = (h) => `${h.online} / ${h.expected} online${h.stale ? ` · ${h.stale} stale` : ''}`;
+/**
+ * Pure: "6 / 6 online · 5 stale" for a fleet's health. An on-demand fleet's missing slots are restarting or parked, not
+ * lost, so while it is not down they read "4 / 6 online · 2 between jobs". @param {any} h
+ */
+export function onlineLabel(h) {
+  const between = h.onDemand && !isDown(h) ? Math.max(0, h.expected - h.online) : 0;
+  return `${h.online} / ${h.expected} online${between ? ` · ${between} between jobs` : ''}${h.stale ? ` · ${h.stale} stale` : ''}`;
+}
 
 /**
  * Red spells per repo: runners offline, or runs queued and none online. From fleet_health events and the current health.

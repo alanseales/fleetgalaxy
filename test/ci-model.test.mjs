@@ -181,6 +181,12 @@ describe('runner fleets and pushes', () => {
     expect(isDown(null)).toBe(false);
     expect(onlineLabel({ online: 6, expected: 6, stale: 5 })).toBe('6 / 6 online · 5 stale');
     expect(onlineLabel({ online: 3, expected: 4, stale: 0 })).toBe('3 / 4 online');
+    // an on-demand pool's slot between two jobs is not a lost one, unless the pool is down
+    const pool = { online: 4, expected: 6, stale: 0, onDemand: true, down: false };
+    expect(onlineLabel(pool)).toBe('4 / 6 online · 2 between jobs');
+    expect(onlineLabel({ ...pool, online: 6 })).toBe('6 / 6 online');
+    expect(onlineLabel({ ...pool, online: 7 })).toBe('7 / 6 online');
+    expect(onlineLabel({ ...pool, online: 0, noRunner: true, down: true })).toBe('0 / 6 online');
   });
 
   it('a slot re-registering between jobs is not an outage; a longer offline spell or a stranded queue is', () => {
