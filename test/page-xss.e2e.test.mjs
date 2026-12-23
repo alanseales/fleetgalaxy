@@ -62,7 +62,14 @@ describe.skipIf(!chromium)('page renders hostile watcher data as inert text', ()
       containers: [`c${IMG}`],
     },
   };
-  const http = createServer({ events, state: () => state }, { port: 0 });
+  const http = createServer(
+    {
+      events,
+      state: () => state,
+      powerHistory: () => [20, 10].map((s) => ({ ts: Date.now() - s * 1000, watts: 90, secs: 10 })),
+    },
+    { port: 0 },
+  );
   // Each test starts from this state, whatever the one before changed or failed to put back: one failure used to
   // leave its sessions behind and fail the next test as well.
   const pristine = structuredClone(state);
@@ -223,7 +230,14 @@ describe.skipIf(!chromium)('page renders hostile watcher data as inert text', ()
     await page.close();
   }, 60_000);
   it('B, the CI timeline: hostile names in lanes, queue, pushes and runners are inert text; both lanes drawn', async () => {
-    const saved = { box: state.box, pushes: state.pushes, cpu: state.cpu, relay: state.relay, fleet: state.fleet };
+    const saved = {
+      box: state.box,
+      pushes: state.pushes,
+      cpu: state.cpu,
+      power: state.power,
+      relay: state.relay,
+      fleet: state.fleet,
+    };
     const now = Date.now();
     state.box = {
       lanes: [
@@ -264,6 +278,14 @@ describe.skipIf(!chromium)('page renders hostile watcher data as inert text', ()
       done: [],
     };
     state.cpu = { ts: now, busy: 22, cores: 24, pct: 92, load: [20, 18, 15] };
+    state.power = {
+      status: 'ok',
+      watts: 91.6,
+      today: { kwh: 1, hours: 10 },
+      month: { kwh: 20, hours: 200 },
+      last24: { kwh: 2, hours: 20 },
+      split: null,
+    };
     state.relay = { on: true, since: new Date(now - 3600_000).toISOString() };
     state.fleet = {
       runners: [
@@ -297,6 +319,8 @@ describe.skipIf(!chromium)('page renders hostile watcher data as inert text', ()
       lanes: [...document.querySelectorAll('.lane .l')].map((e) => e.textContent),
       guards: document.getElementById('guards').textContent,
       group: document.querySelector('.sec.cpu .sechead')?.textContent,
+      power: document.querySelector('.sec.power')?.textContent,
+      powerLines: document.querySelectorAll('.sec.power svg path').length,
       testHead: document.querySelector('.sec.test .sechead')?.textContent,
       sections: [...document.querySelectorAll('#chart section.sec')].map((e) => e.className),
       flight: document.getElementById('flyRows').textContent,
@@ -318,8 +342,11 @@ describe.skipIf(!chromium)('page renders hostile watcher data as inert text', ()
     expect(r.group).toBe(
       '⠿🖥️Processorcores busy on this machine: test suites, runner jobs and builds all share them22.0 of 24 cores busy (92%)↑↓',
     );
+    expect(r.power).toContain('92 W now · 1.00 kWh today');
+    expect(r.power).toContain('Last 24 h2.00 kWh (20.0 h measured)');
+    expect(r.powerLines).toBe(2); // the samples from /api/power, as a line and its fill
     expect(r.testHead).toBe('⠿🧪Test box3 lanes on this machine that sessions book to run test suites↑↓');
-    expect(r.sections).toEqual(['sec cpu', 'sec test', 'sec locks', 'sec ci', 'sec push']);
+    expect(r.sections).toEqual(['sec cpu', 'sec power', 'sec test', 'sec locks', 'sec ci', 'sec push']);
     expect(r.guards).toContain('Watcher on since');
     expect(r.flight).toContain(`approach 2 · at ${IMG}`);
     expect(r.planned).toEqual(expect.arrayContaining([mal, `Q${IMG}`]));
@@ -410,16 +437,18 @@ describe.skipIf(!chromium)('page renders hostile watcher data as inert text', ()
     expect(await head('test')).toEqual({ expanded: 'true', hidden: false, sum: null });
     await page.keyboard.press('Enter'); // and closed again, for the reload
     await page.focus('.sec.test .grip');
-    await page.keyboard.press('ArrowUp');
-    await page.waitForTimeout(700);
-    expect(await order()).toEqual(['test', 'cpu', 'locks', 'ci', 'push']);
+    for (let i = 0; i < 2; i++) {
+      await page.keyboard.press('ArrowUp'); // past Power, then past the processor
+      await page.waitForTimeout(700);
+    }
+    expect(await order()).toEqual(['test', 'cpu', 'power', 'locks', 'ci', 'push']);
     expect(await page.evaluate(() => document.activeElement?.dataset.k)).toBe('card|test|grip');
-    expect(await page.textContent('#cardsSay')).toBe('Test box moved to place 1 of 5');
+    expect(await page.textContent('#cardsSay')).toBe('Test box moved to place 1 of 6');
     expect(await page.getAttribute('.sec.test .mv[data-step="-1"]', 'aria-disabled')).toBe('true');
     await page.keyboard.press('ArrowUp'); // already first: nothing moves
     await page.click('.sec.cpu .mv[data-step="1"]');
     await page.waitForTimeout(400);
-    expect(await order()).toEqual(['test', 'locks', 'cpu', 'ci', 'push']);
+    expect(await order()).toEqual(['test', 'power', 'cpu', 'locks', 'ci', 'push']);
     await page.setViewportSize({ width: 1400, height: 1800 }); // both ends of the drag on screen
     const { grip, top } = await page.evaluate(() => {
       const box = (sel) => document.querySelector(sel).getBoundingClientRect().toJSON();
@@ -431,13 +460,13 @@ describe.skipIf(!chromium)('page renders hostile watcher data as inert text', ()
     expect(await page.evaluate(() => 'drop' in document.getElementById('chart').dataset)).toBe(true);
     await page.mouse.up();
     await page.waitForTimeout(400);
-    expect(await order()).toEqual(['push', 'test', 'locks', 'cpu', 'ci']);
+    expect(await order()).toEqual(['push', 'test', 'power', 'cpu', 'locks', 'ci']);
     expect(await page.evaluate(() => 'drop' in document.getElementById('chart').dataset)).toBe(false);
     await page.reload({ waitUntil: 'load' });
-    await page.waitForFunction(() => document.querySelectorAll('#chart > section.sec').length === 5, null, {
+    await page.waitForFunction(() => document.querySelectorAll('#chart > section.sec').length === 6, null, {
       timeout: 10_000,
     });
-    expect(await order()).toEqual(['push', 'test', 'locks', 'cpu', 'ci']);
+    expect(await order()).toEqual(['push', 'test', 'power', 'cpu', 'locks', 'ci']);
     expect((await head('test')).expanded).toBe('false');
     expect(errors).toEqual([]);
     const res = await page.request.get(`${base}/ci.html`);

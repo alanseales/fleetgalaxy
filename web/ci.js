@@ -34,7 +34,9 @@ import {
   packRows,
   pct,
   plan,
+  powerCard,
   pushLanes,
+  wattsTop,
 } from './ci-model.mjs';
 
 const FG = /** @type {any} */ (window).FG; // web/key.js: fetch and EventSource with the access key
@@ -68,6 +70,34 @@ function h(tag, attrs = {}, ...kids) {
 }
 const who = (/** @type {string} */ name) => h('span', { class: 'who', style: { '--oc': ownerColour(name) } }, name);
 
+/**
+ * A filled line over the time axis, for the processor and power cards.
+ * @param {string} label what it shows, for a screen reader @param {[number, number][][]} runs from cpuRuns
+ * @param {string} rgb its colour, "r,g,b" @param {number} [mark] a dashed line across it, 0 (top) to 100
+ */
+function graph(label, runs, rgb, mark) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 240 100');
+  svg.setAttribute('preserveAspectRatio', 'none');
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', label);
+  const line = (attrs) => {
+    const el = document.createElementNS(NS, attrs.d ? 'path' : 'line');
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    el.setAttribute('vector-effect', 'non-scaling-stroke');
+    return el;
+  };
+  if (mark !== undefined) svg.append(line({ x1: 0, x2: 240, y1: mark, y2: mark, stroke: 'rgba(255,183,77,.55)', 'stroke-dasharray': '3 3' }));
+  for (const pts of runs) {
+    if (pts.length < 2) continue;
+    const d = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(2)} ${y.toFixed(1)}`).join(' ');
+    svg.append(line({ d: `${d} L${pts.at(-1)[0].toFixed(2)} 100 L${pts[0][0].toFixed(2)} 100 Z`, fill: `rgba(${rgb},.18)`, stroke: 'none' }));
+    svg.append(line({ d, fill: 'none', stroke: `rgb(${rgb})`, 'stroke-width': 2 }));
+  }
+  return svg;
+}
+
 const S = {
   state: /** @type {any} */ (null),
   box: /** @type {any[]} */ ([]),
@@ -75,6 +105,7 @@ const S = {
   health: /** @type {any[]} */ ([]),
   push: /** @type {any[]} */ ([]),
   cpu: /** @type {any[]} */ ([]),
+  power: /** @type {any[]} */ ([]),
   disk: /** @type {ReturnType<typeof diskReading>} */ (null),
   live: false,
 };
@@ -115,16 +146,18 @@ async function refreshState() {
     setConn('state unavailable', true);
   }
 }
-async function refreshCpu() {
-  const since = S.cpu.at(-1)?.ts || Date.now() - BEFORE_MS;
+/** The samples behind a graph: the new ones since the last fetch, kept as far back as the axis goes. @param {'cpu' | 'power'} kind */
+async function refreshSamples(kind) {
+  const kept = S[kind];
+  const since = kept.at(-1)?.ts || Date.now() - BEFORE_MS;
   try {
-    const rows = await (await FG.fetch(`/api/cpu?since=${since}`, { cache: 'no-store' })).json();
-    if (Array.isArray(rows)) S.cpu.push(...rows.filter((r) => r.ts > since));
+    const rows = await (await FG.fetch(`/api/${kind}?since=${since}`, { cache: 'no-store' })).json();
+    if (Array.isArray(rows)) kept.push(...rows.filter((r) => r.ts > since));
   } catch {
     /* the plot keeps what it has */
   }
   const cut = Date.now() - BEFORE_MS;
-  while (S.cpu.length && S.cpu[0].ts < cut) S.cpu.shift();
+  while (kept.length && kept[0].ts < cut) kept.shift();
 }
 async function refreshDisk() {
   try {
@@ -637,25 +670,13 @@ function render() {
   // the processor, its own card: runner CI and Docker builds load the machine but are not lanes
   const cores = cpuNow?.cores || 12;
   const ceiling = 12;
-  const NS = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(NS, 'svg');
-  svg.setAttribute('viewBox', '0 0 240 100');
-  svg.setAttribute('preserveAspectRatio', 'none');
-  svg.setAttribute('aria-label', `Cores busy over the last three hours; now ${cpuNow ? cpuNow.busy.toFixed(1) : '?'} of ${cores}`);
-  const line = (attrs) => {
-    const el = document.createElementNS(NS, attrs.d ? 'path' : 'line');
-    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
-    el.setAttribute('vector-effect', 'non-scaling-stroke');
-    return el;
-  };
   const yCeil = 100 - (ceiling / cores) * 100;
-  svg.append(line({ x1: 0, x2: 240, y1: yCeil, y2: yCeil, stroke: 'rgba(255,183,77,.55)', 'stroke-dasharray': '3 3' }));
-  for (const pts of cpuRuns(S.cpu, start, end, cores)) {
-    if (pts.length < 2) continue;
-    const d = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(2)} ${y.toFixed(1)}`).join(' ');
-    svg.append(line({ d: `${d} L${pts.at(-1)[0].toFixed(2)} 100 L${pts[0][0].toFixed(2)} 100 Z`, fill: 'rgba(56,189,248,.18)', stroke: 'none' }));
-    svg.append(line({ d, fill: 'none', stroke: '#38bdf8', 'stroke-width': 2 }));
-  }
+  const svg = graph(
+    `Cores busy over the last three hours; now ${cpuNow ? cpuNow.busy.toFixed(1) : '?'} of ${cores}`,
+    cpuRuns(S.cpu, start, end, cores),
+    '56,189,248',
+    yCeil,
+  );
   const cpuPlot = h(
       'div',
       { class: 'cpuplot' },
@@ -687,6 +708,37 @@ function render() {
     summary: cpuSummary(cpuNow),
     body: [cpuPlot],
   });
+
+  // what the machine draws and costs, on the same axis; a server older than this page sends none
+  if (st.power) {
+    const p = powerCard(st.power, st.settings?.powerRate, st.settings?.powerCurrency);
+    const top = wattsTop(S.power);
+    const runs = cpuRuns(S.power.map((r) => ({ ts: r.ts, busy: r.watts })), start, end, top);
+    defs.set('power', {
+      icon: '⚡',
+      title: 'Power',
+      what: 'what this machine draws, measured, and what that costs; screens and other gear are not in it',
+      stat: p.summary,
+      summary: p.summary,
+      body: [
+        st.power.status === 'unsupported'
+          ? null
+          : h(
+              'div',
+              { class: 'cpuplot' },
+              h('div', { class: 'l' }, h('b', {}, p.now), p.perHour ? [h('br'), h('span', { class: 'p' }, p.perHour)] : null),
+              h(
+                'div',
+                { class: 'plot' },
+                graph(`Watts drawn over the last three hours; now ${p.now}`, runs, '250,204,21'),
+                h('span', { class: 'ylab left', style: { 'inset-block-start': '0%' } }, `${top} W`),
+                h('span', { class: 'ylab left', style: { 'inset-block-start': '100%' } }, '0'),
+              ),
+            ),
+        h('dl', { class: 'facts' }, p.facts.map(([k, v]) => h('div', {}, k ? h('dt', {}, k) : null, h('dd', {}, v)))),
+      ],
+    });
+  }
   const shown = prefs.order.filter((k) => defs.has(k));
   rows.push(...shown.map((k, i) => card(k, i, shown.length)));
   if (drag || performance.now() < quietUntil) return; // a card is being dragged, or is still gliding to its new place
@@ -974,12 +1026,12 @@ if (!('closedBy' in HTMLDialogElement.prototype)) {
 }
 
 await refreshState();
-await refreshCpu();
+await Promise.all([refreshSamples('cpu'), refreshSamples('power')]);
 await refreshDisk();
 render();
 connect();
 setInterval(() => refreshState().then(render), 10_000);
-setInterval(() => refreshCpu().then(render), 10_000);
+setInterval(() => Promise.all([refreshSamples('cpu'), refreshSamples('power')]).then(render), 10_000);
 setInterval(() => refreshDisk().then(render), 30_000);
 setInterval(render, 1_000); // the NOW line and the clocks move
 

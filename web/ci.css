@@ -204,7 +204,7 @@ dialog.detail button:focus-visible { outline: 2px solid #38bdf8; outline-offset:
   border: 1px solid color-mix(in oklab, var(--c) 30%, transparent); border-inline-start: 5px solid var(--c);
   background: linear-gradient(90deg, color-mix(in oklab, var(--c) 10%, transparent), color-mix(in oklab, var(--c) 3%, transparent) 40%);
   --lblbg: color-mix(in oklab, var(--c) 9%, #070b16); }
-.sec.cpu { --c: #a78bfa; } .sec.test { --c: #f5b942; } .sec.locks { --c: #9aa7bd; } .sec.ci { --c: #5b9dff; } .sec.push { --c: #34d399; }
+.sec.cpu { --c: #a78bfa; } .sec.power { --c: #facc15; } .sec.test { --c: #f5b942; } .sec.locks { --c: #9aa7bd; } .sec.ci { --c: #5b9dff; } .sec.push { --c: #34d399; }
 .sechead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 5px 8px 5px 6px;
   border-block-end: 1px solid color-mix(in oklab, var(--c) 25%, transparent); }
 .sechead .ico { font-size: 15px; }
@@ -218,6 +218,11 @@ dialog.detail button:focus-visible { outline: 2px solid #38bdf8; outline-offset:
 .axis { margin-inline: 5px 1px; }
 .sec .cpuplot { margin-top: 0; }
 .sec .cpuplot .l { background: var(--lblbg); padding-inline-start: 9px; }
+.sec.power .plot { block-size: 96px; }
+.facts { display: flex; flex-wrap: wrap; gap: 4px 28px; margin: 0; padding: 8px 9px; font-size: 12px;
+  position: relative; z-index: 4; background: var(--lblbg); } /* over the NOW line, which would cut through the words */
+.facts dt { color: var(--dim); }
+.facts dd { margin: 0; }
 
 /* a thin bar's target is at least 24 x 24 px without drawing it any bigger: an invisible box centred on it */
 .blk.hit { overflow: visible; }

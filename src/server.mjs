@@ -100,7 +100,8 @@ export const replayLimit = (/** @type {string|null} */ raw) => {
 };
 
 /**
- * @param {{events: import('./watcher/events.mjs').EventLog, state: () => any, cpuHistory?: (since: number) => any[]}} watcher
+ * @param {{events: import('./watcher/events.mjs').EventLog, state: () => any, cpuHistory?: (since: number) => any[],
+ *   powerHistory?: (since: number) => any[]}} watcher
  * @param {{port?: number, host?: string, token?: string}} [opts] token: when set, every data request (/api/*, /events)
  *   must present it (see KEY_HEADER); the pages keep it in localStorage, never in a cookie
  */
@@ -168,11 +169,12 @@ export function createServer(watcher, opts = {}) {
       // settings: who the orchestrator is, the shared browser profile and the clock, for both pages
       return res.end(JSON.stringify(redact({ ...watcher.state(), settings: pageSettings() })));
     }
-    if (url.pathname === '/api/cpu') {
-      // the processor samples since ?since= (epoch ms), for the CI timeline; numbers only
+    if (url.pathname === '/api/cpu' || url.pathname === '/api/power') {
+      // the processor or power samples since ?since= (epoch ms), for the CI timeline; numbers only
       const since = Number(url.searchParams.get('since') || 0) || 0;
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-      return res.end(JSON.stringify(redact(watcher.cpuHistory ? watcher.cpuHistory(since) : [])));
+      const rows = url.pathname === '/api/cpu' ? watcher.cpuHistory?.(since) : watcher.powerHistory?.(since);
+      return res.end(JSON.stringify(redact(rows || [])));
     }
     if (url.pathname === '/api/disk') {
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });

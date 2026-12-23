@@ -21,6 +21,7 @@ import {
   laneCountChanges,
   laneTracks,
   lockSummary,
+  money,
   moveCard,
   nearestRect,
   onlineLabel,
@@ -29,6 +30,7 @@ import {
   packRows,
   pct,
   plan,
+  powerCard,
   pushLanes,
   pushSummary,
   queueOf,
@@ -37,6 +39,7 @@ import {
   testSummary,
   textPx,
   watcherPrompt,
+  wattsTop,
 } from '../web/ci-model.mjs';
 
 // B live, the pure part: blocks on one axis from the watcher's events and state.
@@ -696,7 +699,10 @@ describe('the cards: order, collapse and summaries', () => {
     const p = readCardPrefs(
       JSON.stringify({ order: ['push', 'gone', 'test', 'push', 7], collapsed: ['ci', 'gone', 'ci'] }),
     );
-    expect(p.order).toEqual(['push', 'test', 'cpu', 'locks', 'ci']);
+    expect(p.order).toEqual(['push', 'test', 'cpu', 'power', 'locks', 'ci']);
+    // the power card joins an order saved before it existed, under the processor wherever that is
+    const old = JSON.stringify({ order: ['test', 'cpu', 'locks', 'ci', 'push'] });
+    expect(readCardPrefs(old).order).toEqual(['test', 'cpu', 'power', 'locks', 'ci', 'push']);
     expect(p.collapsed).toEqual(['ci']);
     // a card added later (not in an older saved order) goes at the end
     expect(readCardPrefs(JSON.stringify({ order: ['b', 'a'] }), ['a', 'b', 'new']).order).toEqual(['b', 'a', 'new']);
@@ -748,6 +754,41 @@ describe('the cards: order, collapse and summaries', () => {
     expect(lockSummary([])).toBe('nothing held');
     expect(cpuSummary({ pct: 63 })).toBe('63% busy');
     expect(cpuSummary(null)).toBe('no reading yet');
+  });
+
+  it('the power card: watts, energy and money, or energy alone without a price', () => {
+    const p = {
+      status: 'ok',
+      watts: 91.6,
+      today: { kwh: 1, hours: 10 },
+      month: { kwh: 20, hours: 200 },
+      last24: { kwh: 2, hours: 20 },
+      split: { idleWatts: 60, perCore: 4 },
+    };
+    const c = powerCard(p, 0.25, 'USD');
+    expect([c.now, c.perHour, c.summary]).toEqual(['92 W', '$0.023/hr', '92 W now · $0.25 today']);
+    expect(c.facts).toEqual([
+      ['Last 24 h', '2.00 kWh · $0.50 (20.0 h measured)'],
+      ['This month', '20.0 kWh · $5.00 (200.0 h measured)'],
+      ['A month at this pace, always on', '73.0 kWh · $18.25'], // 100 W for 730 h
+      ['Just being on, last 24 h', '~1.20 kWh · $0.30 (~60 W)'],
+      ['Processing, last 24 h', '~0.80 kWh · $0.20 (~4.0 W a busy core)'],
+    ]);
+    const free = powerCard({ ...p, split: null }, null);
+    expect([free.perHour, free.summary]).toEqual([null, '92 W now · 1.00 kWh today']);
+    expect(JSON.stringify(free)).not.toContain('$');
+    expect(free.facts.map((f) => f[0])).toContain('Cost');
+    expect(free.facts.find((f) => f[0] === 'Just being on vs processing')?.[1]).toContain('still learning');
+    const early = powerCard({ ...p, last24: { kwh: 0.05, hours: 0.5 }, split: null }, 0.25);
+    expect(early.facts[0][1]).toBe('0.05 kWh · $0.013 (30 min measured)');
+    expect(early.facts.map((f) => f[0])).not.toContain('A month at this pace, always on');
+    const none = { kwh: 0, hours: 0 };
+    const blank = { status: 'starting', watts: null, today: none, month: none, last24: none, split: null };
+    expect(powerCard(blank, 0.25)).toEqual({ now: '–', perHour: null, summary: 'no reading yet', facts: [] });
+    expect(powerCard({ ...blank, status: 'unsupported' }, 0.25).summary).toContain('does not report');
+    expect(money(0, 'USD')).toBe('$0.00');
+    expect(wattsTop([])).toBe(100);
+    expect(wattsTop([{ watts: 40 }, { watts: 151 }])).toBe(200);
   });
 
   it('the watcher chip says the date when "since" is not today', () => {

@@ -14,6 +14,7 @@ import { Envs, loadEnvConfig } from './envs.mjs';
 import { EventLog } from './events.mjs';
 import { DOCKER_POLL_MS, Fleet, GITHUB_POLL_MS } from './fleet.mjs';
 import { Pace } from './pace.mjs';
+import { Power } from './power.mjs';
 import { Procs } from './procs.mjs';
 import { Pushes, stepsOnce } from './pushes.mjs';
 import { SESSIONS_DIR } from './registry.mjs';
@@ -90,6 +91,11 @@ export class Watcher {
       sessionsIn: (dir) => this.sessions.namesIn(dir),
     });
     this.cpu = new Cpu({ file: path.join(this.dataDir, 'cpu.jsonl') });
+    this.power = new Power({
+      file: path.join(this.dataDir, 'power.jsonl'),
+      daysFile: path.join(this.dataDir, 'power-days.json'),
+      timeZone: SETTINGS.timeZone,
+    });
     this.events.subscribe((ev) => {
       if (ev.type === 'surface') this.envs.onSurface(ev);
       if (ev.type === 'session_gone') this.pace.forget(ev.from);
@@ -115,7 +121,8 @@ export class Watcher {
     await Promise.allSettled([this.fleet.pollDocker(), this.fleet.pollGitHub(), this.usage.poll()]);
     this.timers.push(setInterval(() => this.tick(), TICK_MS));
     this.timers.push(setInterval(() => this.fleet.pollDocker().catch(() => {}), DOCKER_POLL_MS));
-    this.timers.push(setInterval(() => this.cpu.sample(), CPU_SAMPLE_MS));
+    this.power.start();
+    this.timers.push(setInterval(() => this.power.sample(this.cpu.sample().busy), CPU_SAMPLE_MS)); // one span for both
     this.timers.push(setInterval(() => this.fleet.pollGitHub().catch(() => {}), GITHUB_POLL_MS));
     this.timers.push(setInterval(() => this.usage.poll().catch(() => {}), USAGE_POLL_MS));
     this.timers.push(setInterval(() => this.events.trim(), TRIM_MS));
@@ -126,6 +133,7 @@ export class Watcher {
   stop() {
     for (const t of this.timers) clearInterval(t);
     for (const w of this.watchers.values()) w.close();
+    this.power.stop();
     this.sessions.saveOffsets();
     this.fleet.flushHistory();
   }
@@ -175,6 +183,11 @@ export class Watcher {
     return this.cpu.history(since);
   }
 
+  /** @param {number} since */
+  powerHistory(since) {
+    return this.power.history(since);
+  }
+
   state() {
     const now = Date.now();
     return {
@@ -188,6 +201,7 @@ export class Watcher {
       pace: this.pace.snapshot(),
       usage: this.usage.snapshot(),
       cpu: this.cpu.snapshot(),
+      power: this.power.snapshot(),
       pushes: this.pushes.snapshot(),
       relay: { ...relayState(path.join(this.dataDir, 'relay.json'), now), script: RELAY_SCRIPT },
       events: this.events.ring.length,

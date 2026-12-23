@@ -184,7 +184,7 @@ describe('http with a token', () => {
   const KEY = { [KEY_HEADER]: TOKEN };
 
   it('without the key every data route is 401; the pages, scripts and styles (the public repo files) are open', async () => {
-    for (const p of ['/api/state', '/api/cpu', '/api/disk', '/api/health', '/events'])
+    for (const p of ['/api/state', '/api/cpu', '/api/power', '/api/disk', '/api/health', '/events'])
       expect((await get(p)).status, p).toBe(401);
     for (const p of ['/', '/ci.html', '/?demo=1', '/index.html?demo=1', '/app.js', '/key.js', '/ci.css', '/index.css'])
       expect((await get(p)).status, p).toBe(200);

@@ -41,7 +41,23 @@ describe('settings', () => {
     expect(mergeSettings({ timeZone: 42 }).timeZone).toBe(DEFAULTS.timeZone);
     expect(mergeSettings({ timeZone: 'Europe/Paris' }).timeZone).toBe('Europe/Paris');
   });
-  it('the pages get the orchestrator, the shared profile and the clock, nothing else', () => {
-    expect(Object.keys(pageSettings()).sort()).toEqual(['orchestrator', 'sharedChromeProfile', 'timeZone']);
+  it('a price that is not a positive number, or an unknown currency, is dropped', () => {
+    expect(mergeSettings({ powerRate: 0.25, powerCurrency: 'EUR' })).toMatchObject({
+      powerRate: 0.25,
+      powerCurrency: 'EUR',
+    });
+    for (const powerRate of [0, -1, '0.25', null, Number.NaN])
+      expect(mergeSettings({ powerRate }).powerRate).toBeNull();
+    for (const powerCurrency of ['dollars', 7, null])
+      expect(mergeSettings({ powerCurrency }).powerCurrency).toBe('USD');
+  });
+  it('the pages get the orchestrator, the shared profile, the clock and the price of power, nothing else', () => {
+    expect(Object.keys(pageSettings()).sort()).toEqual([
+      'orchestrator',
+      'powerCurrency',
+      'powerRate',
+      'sharedChromeProfile',
+      'timeZone',
+    ]);
   });
 });

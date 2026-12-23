@@ -30,6 +30,8 @@ const home = (p) => (typeof p === 'string' && p.startsWith('~/') ? path.join(os.
  *   orchestrator: string,
  *   sharedChromeProfile: string | null,
  *   timeZone: string,
+ *   powerRate: number | null,
+ *   powerCurrency: string,
  *   boxLockDir: string | null,
  *   socksDir: string,
  *   runnerHistorySeed: string | null,
@@ -45,6 +47,8 @@ export const DEFAULTS = {
   orchestrator: 'orchestrator',
   sharedChromeProfile: null,
   timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  powerRate: null,
+  powerCurrency: 'USD',
   boxLockDir: null,
   socksDir: '/tmp/cc-socks',
   runnerHistorySeed: null,
@@ -65,12 +69,25 @@ const validZone = (z) => {
   }
 };
 
+/** @param {unknown} c */
+const validCurrency = (c) => {
+  if (typeof c !== 'string') return false;
+  try {
+    new Intl.NumberFormat('en-US', { style: 'currency', currency: c });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 /** Pure: defaults overlaid with a parsed settings object; unknown keys and `_comment` are dropped. */
 export function mergeSettings(raw) {
   /** @type {any} */
   const out = { ...DEFAULTS };
   for (const k of Object.keys(DEFAULTS)) if (raw && raw[k] !== undefined) out[k] = raw[k];
   if (!validZone(out.timeZone)) out.timeZone = DEFAULTS.timeZone; // a typo'd zone would make every clock (server alerts, both pages) throw
+  if (!(typeof out.powerRate === 'number' && Number.isFinite(out.powerRate) && out.powerRate > 0)) out.powerRate = null; // no price: watts and kWh only
+  if (!validCurrency(out.powerCurrency)) out.powerCurrency = DEFAULTS.powerCurrency;
   out.boxLockDir = home(out.boxLockDir);
   out.socksDir = home(out.socksDir);
   out.runnerHistorySeed = home(out.runnerHistorySeed);
@@ -87,9 +104,11 @@ function load() {
 
 export const SETTINGS = load();
 
-/** The part of the settings the pages need: who the orchestrator is, the shared browser profile, the clock. */
+/** The part of the settings the pages need: who the orchestrator is, the shared browser profile, the clock, the price of a kWh. */
 export const pageSettings = () => ({
   orchestrator: SETTINGS.orchestrator,
   sharedChromeProfile: SETTINGS.sharedChromeProfile,
   timeZone: SETTINGS.timeZone,
+  powerRate: SETTINGS.powerRate,
+  powerCurrency: SETTINGS.powerCurrency,
 });

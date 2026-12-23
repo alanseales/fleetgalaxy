@@ -44,7 +44,13 @@ describe.skipIf(!chromium)('pages follow config/settings.json', () => {
 
   it('/api/state carries the page settings', async () => {
     const j = await (await fetch(`${base}/api/state`)).json();
-    expect(j.settings).toEqual({ orchestrator: 'Atlas', sharedChromeProfile: 'Robin', timeZone: 'Asia/Tokyo' });
+    expect(j.settings).toEqual({
+      powerRate: null,
+      powerCurrency: 'USD',
+      orchestrator: 'Atlas',
+      sharedChromeProfile: 'Robin',
+      timeZone: 'Asia/Tokyo',
+    });
   });
 
   it('the galaxy: the configured orchestrator is the sun, held at the centre; the demo name is gone', async () => {

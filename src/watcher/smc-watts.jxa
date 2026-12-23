@@ -1,0 +1,55 @@
+// The whole machine's power draw, one reading a second on stdout: watts, or "unsupported" once and exit.
+// Run by power.mjs with /usr/bin/osascript -l JavaScript, which every Mac has, so nothing is compiled or installed.
+// It reads the SMC's PSTR key (system total, in watts), the same figure `powermetrics` needs root for. Read-only.
+ObjC.import('Foundation');
+ObjC.import('IOKit');
+ObjC.bindFunction('IOServiceMatching', ['void *', ['char *']]);
+ObjC.bindFunction('IOServiceGetMatchingService', ['unsigned int', ['unsigned int', 'void *']]);
+ObjC.bindFunction('IOServiceOpen', ['int', ['unsigned int', 'unsigned int', 'unsigned int', 'void *']]);
+ObjC.bindFunction('IOConnectCallStructMethod', [
+  'int',
+  ['unsigned int', 'unsigned int', 'void *', 'unsigned long', 'void *', 'void *'],
+]);
+ObjC.bindFunction('mach_task_self', ['unsigned int', []]);
+ObjC.bindFunction('getppid', ['int', []]);
+
+const LATIN1 = 5; // one character per byte, both ways
+const PSTR = 0x50535452;
+const FLT = 0x666c7420; // 'flt '
+const SIZE = 80; // SMCKeyData_t: key 0, keyInfo.size 28, keyInfo.type 32, result 40, command 42, bytes 48
+const READ_INFO = 9;
+const READ_VALUE = 5;
+
+const toData = (b) => $(String.fromCharCode(...b)).dataUsingEncoding(LATIN1);
+const toView = (d) => {
+  const s = $.NSString.alloc.initWithDataEncoding(d, LATIN1).js;
+  return new DataView(Uint8Array.from({ length: s.length }, (_, i) => s.charCodeAt(i)).buffer);
+};
+const say = (s) => $.NSFileHandle.fileHandleWithStandardOutput.writeData($(`${s}\n`).dataUsingEncoding(4));
+
+function run() {
+  const parent = $.getppid();
+  const service = $.IOServiceGetMatchingService(0, $.IOServiceMatching('AppleSMC'));
+  const handle = $.NSMutableData.dataWithLength(4);
+  if (!service || $.IOServiceOpen(service, $.mach_task_self(), 0, handle.mutableBytes)) return say('unsupported');
+  const conn = toView(handle).getUint32(0, true);
+  const call = (command, size) => {
+    const req = new DataView(new ArrayBuffer(SIZE));
+    req.setUint32(0, PSTR, true);
+    req.setUint32(28, size, true);
+    req.setUint8(42, command);
+    const input = toData(new Uint8Array(req.buffer));
+    const output = $.NSMutableData.dataWithLength(SIZE);
+    const outSize = toData([SIZE, 0, 0, 0, 0, 0, 0, 0]).mutableCopy;
+    if ($.IOConnectCallStructMethod(conn, 2, input.bytes, SIZE, output.mutableBytes, outSize.mutableBytes)) return null;
+    const res = toView(output);
+    return res.getUint8(40) === 0 ? res : null;
+  };
+  const info = call(READ_INFO, 0);
+  if (!info || info.getUint32(32, true) !== FLT) return say('unsupported');
+  while ($.getppid() === parent) { // the server went away: so does this
+    const v = call(READ_VALUE, 4);
+    if (v) say(v.getFloat32(48, true).toFixed(2));
+    delay(1);
+  }
+}

@@ -617,11 +617,15 @@ export function keepLabels(items, gap = 6) {
 // ---- the cards: their order, collapse state and one-line summaries ----
 
 /** The chart's cards, in their default order. */
-export const CARD_IDS = ['cpu', 'test', 'locks', 'ci', 'push'];
+export const CARD_IDS = ['cpu', 'power', 'test', 'locks', 'ci', 'push'];
+
+/** A card added after people had saved an order: where it goes in theirs, just after this one. */
+const AFTER = { power: 'cpu' };
 
 /**
  * The cards' saved order and collapse state, from localStorage's text. Anything unreadable is the default; a saved
- * order keeps its known ids in its own order, drops unknown and repeated ones, and puts any card it lacks at the end.
+ * order keeps its known ids in its own order, drops unknown and repeated ones, and puts any card it lacks at the end
+ * (or beside the card it belongs with, AFTER).
  * @param {string | null | undefined} raw @param {string[]} [ids]
  * @returns {{order: string[], collapsed: string[]}}
  */
@@ -634,8 +638,13 @@ export function readCardPrefs(raw, ids = CARD_IDS) {
   }
   const list = (/** @type {any} */ v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []);
   const saved = list(j?.order).filter((x, i, a) => ids.includes(x) && a.indexOf(x) === i);
+  const order = [...saved];
+  for (const x of ids.filter((id) => !saved.includes(id))) {
+    const at = order.indexOf(AFTER[x]);
+    order.splice(at < 0 ? order.length : at + 1, 0, x);
+  }
   return {
-    order: [...saved, ...ids.filter((x) => !saved.includes(x))],
+    order,
     collapsed: list(j?.collapsed).filter((x, i, a) => ids.includes(x) && a.indexOf(x) === i),
   };
 }
@@ -702,6 +711,58 @@ export function lockSummary(locks) {
 export function cpuSummary(cpu) {
   return cpu ? `${cpu.pct}% busy` : 'no reading yet';
 }
+
+/** Money, with enough digits to say something when it is under ten cents. @param {number} n @param {string} currency */
+export function money(n, currency) {
+  const digits = n > 0 && n < 0.1 ? { minimumFractionDigits: 3, maximumFractionDigits: 3 } : {};
+  return new Intl.NumberFormat('en-US', { style: 'currency', currency, ...digits }).format(n);
+}
+
+const MONTH_HOURS = 730; // 365 days / 12
+/**
+ * The power card's words. Without a price (settings: powerRate) every amount is in kWh alone. Hours say how much of
+ * the time was measured: a gap is missing, not free.
+ * @typedef {{kwh: number, hours: number}} Energy
+ * @param {{status: string, watts: number | null, today: Energy, month: Energy, last24: Energy, split: {idleWatts: number, perCore: number} | null} | null | undefined} p
+ * @param {number | null | undefined} rate @param {string} [currency]
+ * @returns {{now: string, perHour: string | null, summary: string, facts: [string, string][]}}
+ */
+export function powerCard(p, rate, currency = 'USD') {
+  if (!p || p.status === 'unsupported') {
+    const none = 'this machine does not report its power';
+    return { now: '–', perHour: null, summary: none, facts: [['', none]] };
+  }
+  const cost = (/** @type {number} */ kwh) => (rate ? money(kwh * rate, currency) : null);
+  const kwh = (/** @type {number} */ k) => `${k.toFixed(k < 10 ? 2 : 1)} kWh`;
+  const amount = (/** @type {number} */ k) => joinDot([kwh(k), cost(k) || '']);
+  const measured = (/** @type {Energy} */ e) => `${amount(e.kwh)} (${e.hours < 1 ? `${Math.round(e.hours * 60)} min` : `${e.hours.toFixed(1)} h`} measured)`;
+  const now = p.watts == null ? '–' : `${Math.round(p.watts)} W`;
+  /** @type {[string, string][]} */
+  const facts = [];
+  const { last24, split } = p;
+  if (last24.hours > 0) {
+    const avg = last24.kwh / last24.hours; // kW
+    facts.push(['Last 24 h', measured(last24)], ['This month', measured(p.month)]);
+    if (last24.hours >= 1) facts.push(['A month at this pace, always on', amount(avg * MONTH_HOURS)]); // minutes are no pace
+    if (split) {
+      const idle = Math.min(last24.kwh, (split.idleWatts * last24.hours) / 1000);
+      facts.push(
+        ['Just being on, last 24 h', `~${amount(idle)} (~${Math.round(split.idleWatts)} W)`],
+        ['Processing, last 24 h', `~${amount(last24.kwh - idle)} (~${split.perCore.toFixed(1)} W a busy core)`],
+      );
+    } else facts.push(['Just being on vs processing', 'still learning: needs an hour or more of light and heavy load']);
+  }
+  if (!rate) facts.push(['Cost', 'set powerRate in config/settings.json']);
+  return {
+    now,
+    perHour: p.watts == null || !rate ? null : `${money((p.watts / 1000) * rate, currency)}/hr`,
+    summary: p.watts == null && !last24.hours ? 'no reading yet' : `${now} now · ${cost(p.today.kwh) || kwh(p.today.kwh)} today`,
+    facts,
+  };
+}
+
+/** The top of the power graph: the next 50 W above the highest reading, at least 100. @param {{watts: number}[]} rows */
+export const wattsTop = (rows) => rows.reduce((top, r) => Math.max(top, Math.ceil(r.watts / 50) * 50), 100);
 
 /** "2026-12-11" for a moment, in a time zone (the browser's when none): the calendar day it falls on. @param {number} t @param {string} [timeZone] */
 export function dayOf(t, timeZone) {
