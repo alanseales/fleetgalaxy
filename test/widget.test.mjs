@@ -230,6 +230,25 @@ describe.skipIf(!chromium)('/ci.html?widget fits the strip', () => {
     await page.close();
   }, 30_000);
 
+  it('that label stays whole inside the edge, in the strip and in a browser, where the chart does not scroll either', async () => {
+    const hour = 3_600_000;
+    for (const [path, width, past] of [
+      ['/ci.html', 1400, 5_000],
+      ['/ci.html', 1400, 180_000],
+      ['/ci.html?widget=1', 272, 5_000],
+    ]) {
+      const page = await open(path, width, Math.floor(now / hour) * hour + past);
+      expect({ path, past, chart: (await sizes(page)).chart }).toEqual({ path, past, chart: 0 });
+      const spill = await page.evaluate(() => {
+        const edge = document.querySelector('.axis .hours').getBoundingClientRect().right;
+        return [...document.querySelectorAll('.axis .hours .hr')].at(-1).getBoundingClientRect().right - edge;
+      });
+      expect(spill).toBeLessThanOrEqual(0);
+      expect(spill).toBeGreaterThan(-12); // held at the edge, not moved away from it
+      await page.close();
+    }
+  }, 60_000);
+
   it('a lost server: the page hands over to the app and its stream never reconnects by itself', async () => {
     const own = createServer({ events: new EventLog(join(tmp(), 'e.jsonl')), state: () => state }, { port: 0 });
     await own.listen();

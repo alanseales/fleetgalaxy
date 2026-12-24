@@ -319,7 +319,7 @@ dialog.watcher pre.prompt { white-space: pre-wrap; overflow-wrap: anywhere; back
 .widget .answer .panel:not([data-card='money'], [data-card='box']) { block-size: 108px; } /* still one height each, with room for a second line */
 .widget .answer .panel:not([data-card='money'], [data-card='box']) .v { white-space: normal; }
 .widget .blk.lock { max-inline-size: calc(100% - var(--a)); }
-.widget .axis .hours { overflow-x: clip; } /* an hour on the right edge is centred on it: half its label would widen the chart */
+.widget .axis .hours { overflow-x: clip; } /* a lane-count mark near NOW is centred on it: on a narrow strip its words would widen the chart */
 .widget .axis .hours .nowlbl { translate: -70% 0; } /* NOW is three quarters along: centred, its words would leave a narrow strip */
 @media (width < 360px) {
   .widget .sechead .moves { display: none; } /* the ⠿ handle moves a card too, by dragging or with ↑ ↓ */

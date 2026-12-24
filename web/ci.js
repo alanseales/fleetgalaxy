@@ -406,7 +406,12 @@ function render() {
       h(
         'div',
         { class: 'hours' },
-        ...hours.map((t) => h('span', { class: 'hr', style: { '--a': `${P(t)}%` } }, fmtHour(t))),
+        // centred on its hour, but held inside the right edge: half a label past it would make the chart scroll
+        // sideways. In ch, one monospace character, so it follows the label's own font size.
+        ...hours.map((t) => {
+          const text = fmtHour(t);
+          return h('span', { class: 'hr', style: { '--a': `min(${P(t)}%, 100% - ${text.length / 2 + 0.25}ch)` } }, text);
+        }),
         ...marks.map((m, i) => h('span', { class: m.cls, title: m.title, style: { '--a': `${P(m.at)}%` } }, keep[i] ? m.text : '')),
       ),
     ),
