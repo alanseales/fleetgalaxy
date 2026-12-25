@@ -66,6 +66,14 @@ Open it in a browser, or also [install the CI timeline as a desktop widget](#ins
 - Click any bar, line or marker (or Tab to it and press Enter) for everything known about it: who, repo or dock,
   branch, sha, times, outcome, and for a lane left free, who was in line. Thin lines keep a 24px target.
 
+![The CI timeline: answer cards for money, test box, next in line, processor, CI and disk, then the processor, power and test box cards over three hours](docs/screenshots/ci-overview.png)
+
+The rest of the page, with the runners and pushes moved to the top and three cards collapsed:
+
+![Runner jobs with one past outage in red, pushes docked and turned back, and shared locks, above three collapsed cards](docs/screenshots/ci-pushes.png)
+
+Both pictures are the real page with invented data.
+
 Switch views with the buttons or the keys `g` and `t`.
 
 **The desktop widget** (macOS 13+, optional)
@@ -282,6 +290,7 @@ npm run typecheck    # tsc --noEmit over the .mjs files (checkJs)
 npm run check        # all three
 npm run widget       # build, install and open the desktop widget (widget/*.swift)
 npm run screenshot   # headless Chromium against the running server for 30 s → docs/screenshots/live.png
+npm run screenshot:ci  # redraws this page's two CI timeline pictures from invented data; needs no running server
 ```
 
 Tests read `config/examples/` only (`vitest.config.mjs` sets `FLEETGALAXY_CONFIG`), never your own config. The end-to-end

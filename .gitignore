@@ -13,3 +13,5 @@ test-results/
 # Screenshots and proof output the scripts write; only the README's demo picture is kept
 /docs/screenshots/*
 !/docs/screenshots/demo.png
+!/docs/screenshots/ci-overview.png
+!/docs/screenshots/ci-pushes.png

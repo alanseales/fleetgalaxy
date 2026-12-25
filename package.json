@@ -33,6 +33,7 @@
     "check": "npm run lint && npm run typecheck && npm test",
     "widget": "node scripts/widget.mjs",
     "screenshot": "node scripts/headless-check.mjs",
+    "screenshot:ci": "node scripts/ci-demo-shots.mjs",
     "prepare": "lefthook install"
   },
   "devDependencies": {
