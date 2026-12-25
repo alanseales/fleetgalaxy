@@ -22,7 +22,8 @@
 
 If you run many Claude Code sessions at once (builders, reviewers, an orchestrator handing out the shared test
 machine), FleetGalaxy shows you at a glance who is doing what, who is talking to whom, and who is stuck. It only
-watches: everything comes from local files and local commands, and the server answers on 127.0.0.1 alone.
+watches: it reads local files and local commands and, if you use `gh`, asks GitHub for your CI runs. The server
+answers on 127.0.0.1 alone.
 
 Open it in a browser, or also [install the CI timeline as a desktop widget](#install-the-desktop-widget) on macOS.
 
@@ -36,11 +37,12 @@ Open it in a browser, or also [install the CI timeline as a desktop widget](#ins
 - 🧭 **The dock**: environment lanes per app (who owns which local port, who is driving a browser on staging or
   prod), self-hosted CI runners, each repo's CI line and the local test box.
 - 🖥️ **Surfaces**: which session is driving a browser, a simulator, an Xcode build or a desktop app.
+- ⟲ **Replay and chime**: play the last 60 seconds again, or turn on a soft chime for when a session needs you.
 
 **The CI timeline** (`/ci.html`)
 
 - Answer cards first. **Money**: what the electricity has cost, and what GitHub's hosted runners would have charged for
-  the jobs your own runners did, each with the day it counts from. Then who holds the test box, who is next, the processor, CI and disk.
+  the jobs your own runners did in private repos (public ones are free there), each with the day it counts from. Then who holds the test box, who is next, the processor, CI and disk.
 - Then three hours back and one ahead on one axis, in six cards, each with its own colour, icon, one-line
   "what is this" and bar shape:
   - 🖥️ **Processor** (violet): `N of 24 cores busy (P%)` in its header and the cores busy over time.
@@ -80,7 +82,8 @@ Switch views with the buttons or the keys `g` and `t`.
 ## Install
 
 You need **Node 24** and **macOS** (the collectors use `ps`, `lsof` and `df` as macOS ships them; Linux may work
-but is untested). Docker and the GitHub CLI (`gh`) are optional: they light up the runner and CI panels.
+but is untested). Docker and the GitHub CLI (`gh`) are optional: they light up the runner and CI panels. So is a
+`claude-usage` command on your PATH, which fills in the weekly quota.
 
 ```bash
 git clone https://github.com/alanseales/fleetgalaxy.git
